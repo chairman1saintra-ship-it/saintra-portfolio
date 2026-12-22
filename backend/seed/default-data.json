@@ -1,0 +1,366 @@
+{
+ "products": [
+  {
+   "name": "لاڤي",
+   "name_en": "Lavie",
+   "kind": "تطبيق جوال",
+   "kind_en": "Mobile app",
+   "desc": "كتالوج رقمي للمنتجات والخدمات النسائية، مع لوحة تحكم كاملة لإدارة المحتوى والإعلانات.",
+   "desc_en": "A digital catalogue of women's products and services, with a full dashboard for managing content and ads.",
+   "status": "soon",
+   "cat": "trade",
+   "price": ""
+  },
+  {
+   "name": "خريطة سوريا",
+   "name_en": "Syria Map",
+   "kind": "أندرويد",
+   "kind_en": "Android",
+   "desc": "خريطة تعمل دون اتصال بالإنترنت، تضم أرقام الطوارئ وإرشادات السلامة على الطرق والمحالّ المسجّلة.",
+   "desc_en": "A map that works offline, with emergency numbers, road safety guidance and registered businesses.",
+   "status": "live",
+   "cat": "move",
+   "price": ""
+  },
+  {
+   "name": "أمان",
+   "name_en": "Aman",
+   "kind": "منصة للمؤسسات",
+   "kind_en": "Enterprise platform",
+   "desc": "استقبال بلاغات الاحتيال وتصنيفها ومتابعتها لصالح المصارف والمحافظ الإلكترونية والمؤسسات.",
+   "desc_en": "Receiving, classifying and following up fraud reports for banks, e-wallets and institutions.",
+   "status": "prep",
+   "cat": "biz",
+   "price": ""
+  },
+  {
+   "name": "ساينترا ERP",
+   "name_en": "Saintra ERP",
+   "kind": "نظام أعمال",
+   "kind_en": "Business system",
+   "desc": "المحاسبة والفواتير والمبيعات والمخزون والموظفون والتقارير في نظام واحد للشركات الصغيرة والمتوسطة.",
+   "desc_en": "Accounting, invoicing, sales, inventory, staff and reports in one system for small and mid-size companies.",
+   "status": "prep",
+   "cat": "biz",
+   "price": ""
+  },
+  {
+   "name": "يمي",
+   "name_en": "Yummy",
+   "kind": "للمطاعم",
+   "kind_en": "For restaurants",
+   "desc": "قوائم طعام رقمية وطلبات مباشرة من الطاولة أو من المنزل.",
+   "desc_en": "Digital menus and direct orders from the table or from home.",
+   "status": "dev",
+   "cat": "trade",
+   "price": ""
+  },
+  {
+   "name": "رزقة",
+   "name_en": "Rizqa",
+   "kind": "تجارة إلكترونية",
+   "kind_en": "E-commerce",
+   "desc": "متجر إلكتروني جاهز خلال دقائق، مع إدارة الطلبات والتوصيل.",
+   "desc_en": "An online store ready in minutes, with order and delivery management.",
+   "status": "dev",
+   "cat": "trade",
+   "price": ""
+  },
+  {
+   "name": "مفاتيح",
+   "name_en": "Mafateh",
+   "kind": "عقارات",
+   "kind_en": "Real estate",
+   "desc": "بيع العقارات وشراؤها واستئجارها بطريقة واضحة وموثوقة.",
+   "desc_en": "Buy, sell and rent property in a clear, trustworthy way.",
+   "status": "dev",
+   "cat": "trade",
+   "price": ""
+  },
+  {
+   "name": "قو ناو",
+   "name_en": "GoNow",
+   "kind": "نقل",
+   "kind_en": "Transport",
+   "desc": "تطبيقان للراكب والسائق لخدمات التاكسي والنقل، يبدأ تشغيله من الرقة.",
+   "desc_en": "Two apps, for riders and drivers, offering taxi and transport services, launching first in Raqqa.",
+   "status": "later",
+   "cat": "move",
+   "price": ""
+  },
+  {
+   "name": "هاتريك",
+   "name_en": "Hat-trick",
+   "kind": "رياضة",
+   "kind_en": "Sports",
+   "desc": "حجز الملاعب وجدولة المباريات دون اتصالات أو انتظار.",
+   "desc_en": "Book pitches and schedule matches without calls or waiting.",
+   "status": "dev",
+   "cat": "fun",
+   "price": ""
+  },
+  {
+   "name": "مفاجأة قادمة",
+   "name_en": "Coming surprise",
+   "kind": "منتج جديد",
+   "kind_en": "New product",
+   "desc": "منتج جديد من ساينترا نكشف عنه قريبًا.",
+   "desc_en": "A new Saintra product we will reveal soon.",
+   "status": "soon",
+   "cat": "fun",
+   "price": ""
+  },
+  {
+   "name": "ومضة",
+   "name_en": "Wamda",
+   "kind": "لعبة",
+   "kind_en": "Game",
+   "desc": "لعبة واقع معزّز تحوّل الهاتف إلى سلاح ضوئي.",
+   "desc_en": "An augmented reality game that turns your phone into a light blaster.",
+   "status": "later",
+   "cat": "fun",
+   "price": ""
+  }
+ ],
+ "services": [
+  {
+   "orig": "تطبيقات الجوال",
+   "name": "تطبيقات الجوال",
+   "name_en": "Mobile apps",
+   "desc": "تطبيقات أندرويد وiOS من قاعدة برمجية واحدة، بتجربة استخدام واضحة وأداء مستقر.",
+   "desc_en": "Android and iOS apps from a single codebase, with a clear user experience and stable performance.",
+   "price": ""
+  },
+  {
+   "orig": "المواقع والمنصات الإلكترونية",
+   "name": "المواقع والمنصات الإلكترونية",
+   "name_en": "Websites & online platforms",
+   "desc": "مواقع الشركات والمتاجر والمنصات التعليمية ولوحات التحكم.",
+   "desc_en": "Websites for companies and shops, learning platforms and dashboards.",
+   "price": ""
+  },
+  {
+   "orig": "أنظمة إدارة الأعمال ERP",
+   "name": "أنظمة إدارة الأعمال ERP",
+   "name_en": "ERP business systems",
+   "desc": "المحاسبة والمخزون والموارد البشرية في نظام يتكيّف مع طريقة عملك.",
+   "desc_en": "Accounting, inventory and HR in a system that adapts to how you work.",
+   "price": ""
+  },
+  {
+   "orig": "حلول الذكاء الاصطناعي",
+   "name": "حلول الذكاء الاصطناعي",
+   "name_en": "AI solutions",
+   "desc": "مساعدات ذكية وأتمتة وتحليل بيانات بقيمة قابلة للقياس.",
+   "desc_en": "Smart assistants, automation and data analysis with measurable value.",
+   "price": ""
+  },
+  {
+   "orig": "الأمن الرقمي",
+   "name": "الأمن الرقمي",
+   "name_en": "Digital security",
+   "desc": "منصات للبلاغات وإدارة المخاطر، مبنية على خبرتنا في تطوير «أمان».",
+   "desc_en": "Platforms for reporting and risk management, built on our experience developing Aman.",
+   "price": ""
+  },
+  {
+   "orig": "الصيانة والتطوير المستمر",
+   "name": "الصيانة والتطوير المستمر",
+   "name_en": "Maintenance & ongoing development",
+   "desc": "متابعة بعد الإطلاق، مع تحديثات ودعم وفق نطاق متفق عليه.",
+   "desc_en": "Support after launch, with updates and help within an agreed scope.",
+   "price": ""
+  }
+ ],
+ "content": {
+  "texts": {},
+  "nums": {},
+  "departments": [
+   {
+    "id": "d0",
+    "ar": "البرمجة",
+    "en": "Software development"
+   },
+   {
+    "id": "d1",
+    "ar": "الذكاء الاصطناعي",
+    "en": "Artificial intelligence"
+   },
+   {
+    "id": "d2",
+    "ar": "الجودة والاختبار",
+    "en": "Quality & testing"
+   },
+   {
+    "id": "d3",
+    "ar": "تصميم الواجهات والجرافيك",
+    "en": "UI & graphic design"
+   },
+   {
+    "id": "d4",
+    "ar": "التسويق",
+    "en": "Marketing"
+   },
+   {
+    "id": "d5",
+    "ar": "تحليل البيانات",
+    "en": "Data analysis"
+   },
+   {
+    "id": "d6",
+    "ar": "الموارد البشرية",
+    "en": "Human resources"
+   },
+   {
+    "id": "d7",
+    "ar": "العلاقات والاستثمار",
+    "en": "Relations & investment"
+   },
+   {
+    "id": "d8",
+    "ar": "الإدارة التنفيذية",
+    "en": "Executive management"
+   },
+   {
+    "id": "d9",
+    "ar": "الإدارة التقنية",
+    "en": "Technology management"
+   }
+  ],
+  "faq": [
+   {
+    "id": "f0",
+    "page": "services",
+    "group": "",
+    "group_en": "",
+    "q": "كم يستغرق تنفيذ المشروع؟",
+    "q_en": "How long does a project take?",
+    "a": "يعتمد ذلك على حجم المشروع وعدد الشاشات والأنظمة المطلوبة. نحدد المدة في خطة مكتوبة قبل البدء.",
+    "a_en": "It depends on the size of the project and the number of screens and systems needed. We set the timeline in a written plan before we start."
+   },
+   {
+    "id": "f1",
+    "page": "services",
+    "group": "",
+    "group_en": "",
+    "q": "هل نملك الشيفرة البرمجية بعد التسليم؟",
+    "q_en": "Do we own the source code after delivery?",
+    "a": "نعم. تُسلَّم الشيفرة ووثائقها لمؤسستك وفق ما ينص عليه العقد.",
+    "a_en": "Yes. The code and its documentation are handed over to your organisation as set out in the contract."
+   },
+   {
+    "id": "f2",
+    "page": "services",
+    "group": "",
+    "group_en": "",
+    "q": "هل تقدّمون الصيانة بعد الإطلاق؟",
+    "q_en": "Do you provide maintenance after launch?",
+    "a": "نعم، عبر عقد صيانة يحدد نطاق الدعم والتحديثات وأوقات الاستجابة.",
+    "a_en": "Yes, through a maintenance contract that sets the scope of support, updates and response times."
+   },
+   {
+    "id": "f3",
+    "page": "services",
+    "group": "",
+    "group_en": "",
+    "q": "هل تعملون مع جهات خارج سوريا؟",
+    "q_en": "Do you work with organisations outside Syria?",
+    "a": "نعم. نخدم السوق السوري أولًا، ونعمل مع الشركات في المنطقة وخارجها عن بُعد.",
+    "a_en": "Yes. We serve the Syrian market first, and work remotely with companies in the region and beyond."
+   },
+   {
+    "id": "f4",
+    "page": "enterprise",
+    "group": "",
+    "group_en": "",
+    "q": "هل يمكن تخصيص «أمان» لمؤسستنا؟",
+    "q_en": "Can Aman be customised for our organisation?",
+    "a": "نعم. نكيّف أنواع البلاغات ومسارات المتابعة والتقارير حسب إجراءات مؤسستك.",
+    "a_en": "Yes. We adapt report types, follow-up workflows and reports to your organisation's procedures."
+   },
+   {
+    "id": "f5",
+    "page": "enterprise",
+    "group": "",
+    "group_en": "",
+    "q": "أين تُحفظ بيانات المؤسسة؟",
+    "q_en": "Where is our organisation's data stored?",
+    "a": "نتفق معك على مكان الاستضافة الذي يناسب سياسات مؤسستك قبل التشغيل.",
+    "a_en": "We agree with you on a hosting location that fits your organisation's policies before going live."
+   },
+   {
+    "id": "f6",
+    "page": "enterprise",
+    "group": "",
+    "group_en": "",
+    "q": "هل تربطون الأنظمة الجديدة بأنظمتنا الحالية؟",
+    "q_en": "Do you connect new systems to our existing ones?",
+    "a": "نعم، ندرس الأنظمة الحالية ونبني الربط اللازم بينها وبين الحل الجديد.",
+    "a_en": "Yes. We study your current systems and build the integration between them and the new solution."
+   },
+   {
+    "id": "f7",
+    "page": "faq",
+    "group": "عن الشركة",
+    "group_en": "About the company",
+    "q": "من هي ساينترا؟",
+    "q_en": "Who is Saintra?",
+    "a": "شركة برمجيات سورية تأسست عام 2026، تعمل في التطبيقات وأنظمة الأعمال والذكاء الاصطناعي والتحول الرقمي.",
+    "a_en": "A Syrian software company founded in 2026, working in apps, business systems, AI and digital transformation."
+   },
+   {
+    "id": "f8",
+    "page": "faq",
+    "group": "عن الشركة",
+    "group_en": "About the company",
+    "q": "ما المساران اللذان تعمل بهما الشركة؟",
+    "q_en": "What are the company's two tracks?",
+    "a": "تطوير منتجاتنا التجارية الخاصة، وتقديم خدمات برمجية للشركات والمؤسسات.",
+    "a_en": "Building our own commercial products, and providing software services to companies and institutions."
+   },
+   {
+    "id": "f9",
+    "page": "faq",
+    "group": "عن المشاريع",
+    "group_en": "About projects",
+    "q": "كيف أبدأ مشروعًا معكم؟",
+    "q_en": "How do I start a project with you?",
+    "a": "أرسل لنا فكرتك من نموذج التواصل، ونرتّب معك اجتماعًا لفهم الاحتياج ثم نرسل خطة وعرض سعر.",
+    "a_en": "Send us your idea through the contact form. We will arrange a meeting to understand your needs, then send a plan and a quote."
+   },
+   {
+    "id": "f10",
+    "page": "faq",
+    "group": "عن المشاريع",
+    "group_en": "About projects",
+    "q": "هل تقدّمون عرضًا تجريبيًا للمنتجات؟",
+    "q_en": "Do you offer product demos?",
+    "a": "نعم، للمنتجات المتاحة أو القريبة من الإطلاق. اطلبه من نموذج التواصل.",
+    "a_en": "Yes, for products that are live or close to launch. Request it through the contact form."
+   },
+   {
+    "id": "f11",
+    "page": "faq",
+    "group": "عن الاستثمار والشراكة",
+    "group_en": "Investment & partnership",
+    "q": "هل تقبلون مستثمرين؟",
+    "q_en": "Do you accept investors?",
+    "a": "نعم. نرحّب بالمستثمرين والمساهمين والشركاء الاستراتيجيين. تواصل مع فريق العلاقات والاستثمار.",
+    "a_en": "Yes. We welcome investors, shareholders and strategic partners. Contact our relations and investment team."
+   }
+  ],
+  "settings": {
+   "company": "ساينترا",
+   "whatsapp": "+963 997 778 636",
+   "phone": "+963 900 000 000",
+   "email": "hello@saintra.example",
+   "hours": "من 9 صباحًا حتى 5 مساءً بتوقيت سوريا",
+   "priceLabel": "حسب الطلب",
+   "defaultTheme": "dark",
+   "apiPublic": "",
+   "facebook": "",
+   "linkedin": "",
+   "instagram": ""
+  }
+ }
+}

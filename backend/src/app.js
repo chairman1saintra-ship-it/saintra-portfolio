@@ -1,0 +1,316 @@
+// معالج الطلبات: واجهة REST للموقع واللوحة، وتقديم ملفات الموقع اختياريًا.
+import { randomUUID, createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { join, normalize, resolve, extname, sep } from 'node:path';
+import { hashPassword, verifyPassword, signToken, verifyToken } from './auth.js';
+import { rateLimiter } from './ratelimit.js';
+import { orderInput, orderPatch, productInput, serviceInput, contentInput, ORDER_STATUS } from './validate.js';
+import { buildContent } from './content.js';
+import { readMultipart } from './multipart.js';
+import { checkFile, fileStore, MAX_FILE } from './files.js';
+import { sendMail, smtpConfigured, EMAIL_RE } from './mail.js';
+
+// صلاحيات المشرفين. السوبر أدمن يملكها كلها، ويضيف المشرفين ويحدد صلاحياتهم.
+export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', products: 'المنتجات وشعاراتها', settings: 'الإعدادات' };
+
+const now = () => new Date().toISOString();
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+
+class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
+
+const parseJ = (t, d) => { try { return JSON.parse(t || '') || d; } catch { return d; } };
+const rowProduct = r => r && ({ id: r.id, logo: r.logo || '', details: parseJ(r.details, {}), name: r.name, name_en: r.name_en, kind: r.kind, kind_en: r.kind_en, desc: r.description, desc_en: r.description_en, status: r.status, cat: r.cat, price: r.price, sort: r.sort, updated_at: r.updated_at });
+const rowService = r => r && ({ id: r.id, orig: r.orig, name: r.name, name_en: r.name_en, desc: r.description, desc_en: r.description_en, price: r.price, sort: r.sort, updated_at: r.updated_at });
+const rowUser = r => r && ({ id: r.id, username: r.username, display_name: r.display_name || '', role: r.role, perms: r.role === 'super' ? Object.keys(PERMS) : JSON.parse(r.perms || '[]'), active: !!r.active, created_at: r.created_at, last_login_at: r.last_login_at });
+const rowThread = r => r && ({ id: r.id, name: r.name, email: r.email, phone: r.phone, service: r.service, lang: r.lang, unread: !!r.unread, starred: !!r.starred, last_text: r.last_text, last_from: r.last_from, created_at: r.created_at, updated_at: r.updated_at });
+const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error, created_at: r.created_at });
+const rowOrder = r => r && ({ id: String(r.id), number: r.id, customer: r.customer, phone: r.phone, notes: r.notes, items: JSON.parse(r.items || '[]'), status: r.status, source: r.source, lang: r.lang, created_at: r.created_at, updated_at: r.updated_at });
+
+export function createApp({ db, config }) {
+  const cfg = { tokenTtlHours: 12, corsOrigins: [], staticDir: '', publicApiUrl: '', trustProxy: false, ...config };
+  if (!cfg.jwtSecret || cfg.jwtSecret.length < 32) throw new Error('JWT_SECRET مطلوب، 32 حرفًا على الأقل');
+  const orderLimit = rateLimiter({ max: cfg.orderMax ?? 5, windowMs: 10 * 60 * 1000 });
+  const loginLimit = rateLimiter({ max: cfg.loginMax ?? 10, windowMs: 15 * 60 * 1000 });
+  const staticRoot = cfg.staticDir ? resolve(cfg.staticDir) : '';
+  const msgLimit = rateLimiter({ max: cfg.messageMax ?? 5, windowMs: 10 * 60 * 1000 });
+  const store = fileStore(cfg.uploadDir || resolve('data', 'uploads'));
+  const mediaDir = join(cfg.uploadDir || resolve('data', 'uploads'), 'media'); mkdirSync(mediaDir, { recursive: true });
+  const media = { write: (id, b) => writeFileSync(join(mediaDir, id), b), read: id => { const f = join(mediaDir, id.replace(/[^a-f0-9-]/g, '')); return existsSync(f) ? readFileSync(f) : null; } };
+  const smtp = cfg.smtp || {};
+
+  const getDoc = () => { const r = db.get("SELECT value FROM content WHERE key = 'site'"); return r ? JSON.parse(r.value) : {}; };
+  const putDoc = d => db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify(d), now());
+  const products = () => db.all('SELECT * FROM products ORDER BY sort, created_at').map(rowProduct);
+  const services = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(rowService);
+
+  function ip(req) {
+    if (cfg.trustProxy) { const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim(); if (f) return f; }
+    return req.socket.remoteAddress || 'unknown';
+  }
+  function cors(req, res) {
+    const o = req.headers.origin; if (!o) return;
+    if (cfg.corsOrigins.includes('*') || cfg.corsOrigins.includes(o)) {
+      res.setHeader('Access-Control-Allow-Origin', cfg.corsOrigins.includes('*') ? '*' : o); res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS'); res.setHeader('Access-Control-Max-Age', '600');
+    }
+  }
+  function send(res, status, data, headers = {}) {
+    const body = typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data);
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); res.end(body);
+  }
+  async function body(req, limit) {
+    if (!/application\/json/.test(req.headers['content-type'] || '')) throw new HttpError(415, 'أرسل البيانات بصيغة JSON');
+    let size = 0; const chunks = [];
+    for await (const c of req) { size += c.length; if (size > limit) throw new HttpError(413, 'حجم البيانات كبير جدًا'); chunks.push(c); }
+    try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw new HttpError(400, 'صيغة JSON غير صالحة'); }
+  }
+  function auth(req, perm) {
+    const m = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i);
+    const p = m && verifyToken(m[1], cfg.jwtSecret);
+    if (!p) throw new HttpError(401, 'سجّل الدخول أولًا');
+    const u = rowUser(db.get('SELECT * FROM users WHERE id = ?', p.sub));
+    if (!u || !u.active) throw new HttpError(401, 'الحساب غير موجود أو موقوف');
+    if (perm === 'super' ? u.role !== 'super' : perm && !u.perms.includes(perm)) throw new HttpError(403, 'ليست لديك صلاحية لهذا القسم');
+    return u;
+  }
+  const mailFrom = () => { const s = getDoc().settings || {}; return { from: (s.mailFrom || smtp.from || '').trim(), fromName: (s.mailFromName || smtp.fromName || 'ساينترا').trim() }; };
+  const mailReady = () => smtpConfigured({ host: smtp.host, from: mailFrom().from });
+  const fileRow = id => id ? db.get('SELECT * FROM files WHERE id = ?', id) : null;
+  const threadMsgs = id => db.all('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at, rowid', id).map(r => rowMsg(r, fileRow(r.file_id)));
+  const check = r => { if (r.error) throw new HttpError(422, r.error); return r.value; };
+  const apiUrlFor = req => cfg.publicApiUrl || `${cfg.trustProxy && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
+
+  // ===== المسارات =====
+  const routes = [];
+  const on = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '/?$'), fn });
+
+  on('GET', '/api/health', () => ({ ok: true, time: now() }));
+  on('GET', '/api/products', () => ({ items: products().map(({ sort, updated_at, ...p }) => p) }));
+  on('GET', '/api/services', () => ({ items: services().map(({ sort, updated_at, ...s }) => s) }));
+  on('GET', '/api/content', req => buildContent(getDoc(), products(), services(), { apiUrl: apiUrlFor(req) }));
+  on('GET', '/content.js', (req, res) => { send(res, 200, '/* محتوى موقع ساينترا من الخادم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(getDoc(), products(), services(), { apiUrl: apiUrlFor(req) })) + ';\n', { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); });
+
+  on('POST', '/api/orders', async (req, res) => {
+    const lim = orderLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'طلبات كثيرة. حاول بعد قليل.', { 'Retry-After': String(lim.retryAfter) });
+    const b = await body(req, 16 * 1024);
+    if (b.website) return send(res, 201, { ok: true }); // حقل مخفي يملؤه الروبوت فقط
+    const v = check(orderInput(b)); const t = now();
+    const r = db.run('INSERT INTO orders (customer, phone, notes, items, status, source, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', v.customer, v.phone, v.notes, JSON.stringify(v.items), 'new', 'site', v.lang, t, t);
+    send(res, 201, { ok: true, order: { number: Number(r.lastInsertRowid) } });
+  });
+
+  on('POST', '/api/auth/login', async req => {
+    const lim = loginLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'محاولات كثيرة. حاول بعد ربع ساعة.', { 'Retry-After': String(lim.retryAfter) });
+    const b = await body(req, 4096); const u = db.get('SELECT * FROM users WHERE username = ?', String(b.username || '').trim());
+    if (!u || !verifyPassword(b.password, u.password_hash)) throw new HttpError(401, 'اسم المستخدم أو كلمة المرور غير صحيحة');
+    if (!u.active) throw new HttpError(403, 'هذا الحساب موقوف');
+    db.run('UPDATE users SET last_login_at = ? WHERE id = ?', now(), u.id);
+    const ru = rowUser(u);
+    return { token: signToken({ sub: u.id, u: u.username }, cfg.jwtSecret, cfg.tokenTtlHours), user: { username: ru.username, display_name: ru.display_name, role: ru.role, perms: ru.perms } };
+  });
+  on('GET', '/api/auth/me', req => { const u = auth(req); return { user: { username: u.username, display_name: u.display_name, role: u.role, perms: u.perms } }; });
+  on('POST', '/api/auth/password', async req => {
+    const u = auth(req), b = await body(req, 4096), row = db.get('SELECT password_hash FROM users WHERE id = ?', u.id);
+    if (!verifyPassword(b.current, row.password_hash)) throw new HttpError(401, 'كلمة المرور الحالية غير صحيحة');
+    if (String(b.next || '').length < 10) throw new HttpError(422, 'كلمة المرور الجديدة 10 أحرف على الأقل');
+    db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.next), u.id); return { ok: true };
+  });
+
+  on('GET', '/api/admin/content', req => { auth(req); return { content: getDoc() }; });
+  on('PUT', '/api/admin/content', async req => { const u = auth(req); const v = check(contentInput(await body(req, 2 * 1024 * 1024)));
+    if (!u.perms.includes('settings')) delete v.settings; // من لا يملك صلاحية الإعدادات تُحفظ نصوصه فقط
+    if (!u.perms.includes('content')) { for (const k of ['texts', 'nums', 'departments', 'faq']) delete v[k]; }
+    if (!Object.keys(v).length) throw new HttpError(403, 'ليست لديك صلاحية لهذا القسم');
+    const old = getDoc(); if (v.settings) v.settings = { ...(old.settings || {}), ...v.settings };
+    const d = { ...old, ...v }; putDoc(d); return { content: d }; });
+
+  for (const [name, table, input, row] of [['products', 'products', productInput, rowProduct], ['services', 'services', serviceInput, rowService]]) {
+    const perm = table === 'products' ? 'products' : 'content';
+    const cols = table === 'products' ? ['logo', 'name', 'name_en', 'kind', 'kind_en', 'description', 'description_en', 'status', 'cat', 'price', 'details'] : ['orig', 'name', 'name_en', 'description', 'description_en', 'price'];
+    on('GET', `/api/admin/${name}`, req => { auth(req); return { items: table === 'products' ? products() : services() }; });
+    on('POST', `/api/admin/${name}`, async req => { auth(req, perm); const b = await body(req, 8 * 1024 * 1024), v = check(input(b)), id = randomUUID(), t = now();
+      const sort = (db.get(`SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM ${table}`) || {}).s || 1;
+      db.run(`INSERT INTO ${table} (id, ${cols.join(', ')}, sort, created_at, updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?, ?, ?)`, id, ...cols.map(c => v[c]), sort, t, t);
+      return { item: row(db.get(`SELECT * FROM ${table} WHERE id = ?`, id)) }; });
+    on('PUT', `/api/admin/${name}/:id`, async (req, res, p) => { auth(req, perm); const v = check(input(await body(req, 8 * 1024 * 1024)));
+      const r = db.run(`UPDATE ${table} SET ${cols.map(c => c + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map(c => v[c]), now(), p.id);
+      if (!r.changes) throw new HttpError(404, 'غير موجود'); return { item: row(db.get(`SELECT * FROM ${table} WHERE id = ?`, p.id)) }; });
+    on('DELETE', `/api/admin/${name}/:id`, (req, res, p) => { auth(req, perm); const r = db.run(`DELETE FROM ${table} WHERE id = ?`, p.id); if (!r.changes) throw new HttpError(404, 'غير موجود'); return { ok: true }; });
+  }
+
+  on('GET', '/api/admin/orders', (req, res, p, url) => { auth(req, 'orders'); const s = url.searchParams.get('status');
+    if (s && !ORDER_STATUS.includes(s)) throw new HttpError(422, 'حالة غير معروفة');
+    const rows = s ? db.all('SELECT * FROM orders WHERE status = ? ORDER BY created_at DESC', s) : db.all('SELECT * FROM orders ORDER BY created_at DESC');
+    return { items: rows.map(rowOrder) }; });
+  on('GET', '/api/admin/orders/:id', (req, res, p) => { auth(req, 'orders'); const r = db.get('SELECT * FROM orders WHERE id = ?', Number(p.id)); if (!r) throw new HttpError(404, 'الطلب غير موجود'); return { item: rowOrder(r) }; });
+  on('POST', '/api/admin/orders', async req => { auth(req, 'orders'); const v = check(orderInput(await body(req, 32 * 1024), { admin: true })), t = now();
+    const r = db.run('INSERT INTO orders (customer, phone, notes, items, status, source, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', v.customer, v.phone, v.notes, JSON.stringify(v.items), v.status || 'new', 'manual', v.lang, v.created_at || t, t);
+    return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(r.lastInsertRowid))) }; });
+  on('PATCH', '/api/admin/orders/:id', async (req, res, p) => { auth(req, 'orders'); const v = check(orderPatch(await body(req, 32 * 1024)));
+    if (v.items) v.items = JSON.stringify(v.items); const keys = Object.keys(v);
+    const r = db.run(`UPDATE orders SET ${keys.map(k => k + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map(k => v[k]), now(), Number(p.id));
+    if (!r.changes) throw new HttpError(404, 'الطلب غير موجود'); return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(p.id))) }; });
+  on('DELETE', '/api/admin/orders/:id', (req, res, p) => { auth(req, 'orders'); const r = db.run('DELETE FROM orders WHERE id = ?', Number(p.id)); if (!r.changes) throw new HttpError(404, 'الطلب غير موجود'); return { ok: true }; });
+
+  // ===== رسائل نموذج «ابدأ مشروعك» =====
+  async function form(req, maxBytes) {
+    const ct = req.headers['content-type'] || '';
+    if (/multipart\/form-data/i.test(ct)) { try { return await readMultipart(req, { maxBytes }); } catch (e) { if (e.code === 'too_large') throw new HttpError(413, 'حجم الملف أكبر من 10 ميغابايت'); throw new HttpError(400, 'تعذّرت قراءة النموذج'); } }
+    return { fields: await body(req, 64 * 1024), files: [] };
+  }
+  const s1 = v => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  on('POST', '/api/messages', async (req, res) => {
+    const lim = msgLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'رسائل كثيرة. حاول بعد قليل.', { 'Retry-After': String(lim.retryAfter) });
+    const { fields: b, files } = await form(req, MAX_FILE + 256 * 1024);
+    if (b.website) return send(res, 201, { ok: true }); // حقل مخفي يملؤه الروبوت فقط
+    const name = s1(b.name), email = s1(b.email).toLowerCase(), phone = s1(b.phone), service = s1(b.service), msg = s1(b.message ?? b.msg), lang = b.lang === 'en' ? 'en' : 'ar';
+    if (name.length < 2 || name.length > 80) throw new HttpError(422, 'اكتب الاسم الكامل');
+    if (!EMAIL_RE.test(email) || email.length > 120) throw new HttpError(422, 'اكتب بريدًا إلكترونيًا صحيحًا');
+    if (phone && !/^\+?[0-9 ()-]{7,20}$/.test(phone)) throw new HttpError(422, 'رقم الهاتف غير صالح');
+    if (msg.length < 5 || msg.length > 4000) throw new HttpError(422, 'اكتب تفاصيل المشروع (من 5 إلى 4000 حرف)');
+    if (service.length > 160) throw new HttpError(422, 'الخدمة غير صالحة');
+    if (files.length > 1) throw new HttpError(422, 'ملف واحد فقط في كل رسالة');
+    const f = files[0] ? check(checkFile(files[0])) : null;
+    const t = now(), fid = f ? store.save(db, f) : null, mid = randomUUID();
+    let th = db.get('SELECT * FROM threads WHERE email = ?', email); // العميل نفسه يرجع لمحادثته
+    db.tx(() => {
+      if (!th) { const id = randomUUID(); db.run('INSERT INTO threads (id, name, email, phone, service, lang, unread, starred, last_text, last_from, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)', id, name, email, phone, service, lang, msg.slice(0, 200), 'client', t, t); th = { id }; }
+      else db.run('UPDATE threads SET name = ?, phone = CASE WHEN ? = \'\' THEN phone ELSE ? END, service = ?, unread = 1, last_text = ?, last_from = ?, updated_at = ? WHERE id = ?', name, phone, phone, service, msg.slice(0, 200), 'client', t, th.id);
+      db.run('INSERT INTO messages (id, thread_id, sender, author, body, form, file_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', mid, th.id, 'client', name, msg, JSON.stringify({ name, email, phone, service }), fid, t);
+    });
+    send(res, 201, { ok: true });
+  });
+  on('GET', '/api/admin/threads', (req, res, p, url) => { auth(req, 'messages'); const f = url.searchParams.get('filter');
+    const where = f === 'unread' ? 'WHERE unread = 1' : f === 'starred' ? 'WHERE starred = 1' : '';
+    const items = db.all(`SELECT * FROM threads ${where} ORDER BY updated_at DESC`).map(rowThread);
+    return { items, counts: { all: db.get('SELECT COUNT(*) AS n FROM threads').n, unread: db.get('SELECT COUNT(*) AS n FROM threads WHERE unread = 1').n, starred: db.get('SELECT COUNT(*) AS n FROM threads WHERE starred = 1').n }, mail: { ready: mailReady(), from: mailFrom().from } }; });
+  on('GET', '/api/admin/threads/:id', (req, res, p, url) => { auth(req, 'messages'); const th = db.get('SELECT * FROM threads WHERE id = ?', p.id); if (!th) throw new HttpError(404, 'المحادثة غير موجودة');
+    if (url.searchParams.get('peek') !== '1' && th.unread) { db.run('UPDATE threads SET unread = 0 WHERE id = ?', p.id); th.unread = 0; }
+    return { thread: rowThread(th), messages: threadMsgs(p.id) }; });
+  on('PATCH', '/api/admin/threads/:id', async (req, res, p) => { auth(req, 'messages'); const b = await body(req, 4096), set = [], vals = [];
+    for (const k of ['unread', 'starred']) if (b[k] !== undefined) { set.push(k + ' = ?'); vals.push(b[k] ? 1 : 0); }
+    if (!set.length) throw new HttpError(422, 'لا يوجد ما يُحدَّث');
+    const r = db.run(`UPDATE threads SET ${set.join(', ')} WHERE id = ?`, ...vals, p.id); if (!r.changes) throw new HttpError(404, 'المحادثة غير موجودة');
+    return { thread: rowThread(db.get('SELECT * FROM threads WHERE id = ?', p.id)) }; });
+  on('DELETE', '/api/admin/threads/:id', (req, res, p) => { auth(req, 'super');
+    const ids = db.all('SELECT file_id FROM messages WHERE thread_id = ? AND file_id IS NOT NULL', p.id).map(r => r.file_id);
+    const r = db.run('DELETE FROM threads WHERE id = ?', p.id); if (!r.changes) throw new HttpError(404, 'المحادثة غير موجودة');
+    ids.forEach(id => { db.run('DELETE FROM files WHERE id = ?', id); store.remove(id); }); return { ok: true }; });
+  on('POST', '/api/admin/threads/:id/messages', async (req, res, p) => {
+    const u = auth(req, 'reply'); const th = db.get('SELECT * FROM threads WHERE id = ?', p.id); if (!th) throw new HttpError(404, 'المحادثة غير موجودة');
+    const { fields: b, files } = await form(req, MAX_FILE + 256 * 1024);
+    const text = s1(b.body), replyTo = s1(b.reply_to);
+    if (files.length > 1) throw new HttpError(422, 'ملف واحد فقط في كل رد');
+    const f = files[0] ? check(checkFile(files[0])) : null;
+    if (!text && !f) throw new HttpError(422, 'اكتب ردًا أو أرفق ملفًا');
+    if (text.length > 8000) throw new HttpError(422, 'الرد طويل جدًا');
+    const quoted = replyTo ? db.get('SELECT * FROM messages WHERE id = ? AND thread_id = ?', replyTo, p.id) : null;
+    if (replyTo && !quoted) throw new HttpError(422, 'الرسالة التي ترد عليها غير موجودة');
+    const t = now(), fid = f ? store.save(db, f) : null, id = randomUUID(), author = u.display_name || u.username;
+    db.tx(() => {
+      db.run('INSERT INTO messages (id, thread_id, sender, author, body, reply_to, file_id, mail_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, p.id, 'team', author, text, quoted ? quoted.id : '', fid, 'pending', t);
+      db.run('UPDATE threads SET unread = 0, last_text = ?, last_from = ?, updated_at = ? WHERE id = ?', (text || (f ? '📎 ' + f.name : '')).slice(0, 200), 'team', t, p.id);
+    });
+    // يصل الرد إلى العميل من بريد الشركة، إن كان خادم البريد مضبوطًا
+    let status = 'not_configured', err = '';
+    if (mailReady()) {
+      const { from, fromName } = mailFrom(), en = th.lang === 'en';
+      const q = quoted ? (en ? '\n\n— In reply to your message:\n> ' : '\n\n— ردًا على رسالتك:\n> ') + String(quoted.body || '').slice(0, 600).replace(/\n/g, '\n> ') : '';
+      try { await sendMail(smtp, { from, fromName, to: th.email, subject: en ? 'Saintra: reply to your request' : 'ساينترا: رد على طلبك', text: (text || (en ? 'Please find the attached file.' : 'تجد الملف المرفق.')) + q, attachment: f ? { name: f.name, mime: f.mime, data: f.data } : null }); status = 'sent'; }
+      catch (e) { status = 'failed'; err = String(e.message || e).slice(0, 300); }
+    }
+    db.run('UPDATE messages SET mail_status = ?, mail_error = ? WHERE id = ?', status, err, id);
+    return { message: rowMsg(db.get('SELECT * FROM messages WHERE id = ?', id), fileRow(fid)) };
+  });
+  on('GET', '/api/admin/files/:id', (req, res, p) => { auth(req, 'messages'); const f = fileRow(p.id), data = f && store.read(f.id); if (!data) throw new HttpError(404, 'الملف غير موجود');
+    res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': data.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }); res.end(data); });
+  // ===== صور المنتجات العامة (معرض الصور) =====
+  on('POST', '/api/admin/media', async req => { auth(req, 'products');
+    const { files } = await form(req, 5 * 1024 * 1024 + 64 * 1024); const f0 = files[0];
+    if (!f0 || files.length > 1) throw new HttpError(422, 'أرسل صورة واحدة');
+    const f = check(checkFile(f0)); if (!/^image\/(png|jpeg|webp)$/.test(f.mime)) throw new HttpError(422, 'الصورة يجب أن تكون PNG أو JPG أو WebP');
+    if (f.data.length > 5 * 1024 * 1024) throw new HttpError(413, 'حجم الصورة أكبر من 5 ميغابايت');
+    const id = randomUUID(); media.write(id, f.data); db.run('INSERT INTO media (id, mime, size, created_at) VALUES (?, ?, ?, ?)', id, f.mime, f.data.length, now());
+    return { url: '/media/' + id }; });
+  on('GET', '/media/:id', (req, res, p) => { const r = /^[a-f0-9-]{36}$/.test(p.id) && db.get('SELECT * FROM media WHERE id = ?', p.id), data = r && media.read(p.id); if (!data) throw new HttpError(404, 'الصورة غير موجودة');
+    res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': data.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin' }); res.end(data); });
+  on('GET', '/api/admin/mail', req => { auth(req, 'messages'); return { ready: mailReady(), from: mailFrom().from, fromName: mailFrom().fromName, server: !!smtp.host }; });
+
+  // ===== المشرفون (للسوبر أدمن فقط) =====
+  const permsIn = list => { if (!Array.isArray(list)) throw new HttpError(422, 'الصلاحيات غير صالحة'); const bad = list.filter(x => !PERMS[x]); if (bad.length) throw new HttpError(422, 'صلاحية غير معروفة: ' + bad.join('، ')); return [...new Set(list)]; };
+  on('GET', '/api/admin/users', req => { auth(req, 'super'); return { items: db.all('SELECT * FROM users ORDER BY id').map(rowUser), perms: PERMS }; });
+  on('POST', '/api/admin/users', async req => { auth(req, 'super'); const b = await body(req, 8192);
+    const username = s1(b.username), pw = String(b.password || ''), dn = s1(b.display_name);
+    if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) throw new HttpError(422, 'اسم المستخدم بالإنجليزي من 3 إلى 40 حرفًا (حروف وأرقام و . _ -)');
+    if (pw.length < 10) throw new HttpError(422, 'كلمة المرور 10 أحرف على الأقل');
+    if (dn.length > 80) throw new HttpError(422, 'الاسم طويل');
+    if (db.get('SELECT id FROM users WHERE username = ?', username)) throw new HttpError(409, 'اسم المستخدم مستخدم من قبل');
+    const r = db.run('INSERT INTO users (username, password_hash, created_at, role, perms, display_name, active) VALUES (?, ?, ?, ?, ?, ?, 1)', username, hashPassword(pw), now(), 'admin', JSON.stringify(permsIn(b.perms || [])), dn);
+    return { item: rowUser(db.get('SELECT * FROM users WHERE id = ?', Number(r.lastInsertRowid))) }; });
+  on('PATCH', '/api/admin/users/:id', async (req, res, p) => { const me = auth(req, 'super'), b = await body(req, 8192), u = db.get('SELECT * FROM users WHERE id = ?', Number(p.id));
+    if (!u) throw new HttpError(404, 'المشرف غير موجود');
+    const set = [], vals = [];
+    if (b.display_name !== undefined) { const dn = s1(b.display_name); if (dn.length > 80) throw new HttpError(422, 'الاسم طويل'); set.push('display_name = ?'); vals.push(dn); }
+    if (b.perms !== undefined) { if (u.role === 'super') throw new HttpError(422, 'السوبر أدمن يملك كل الصلاحيات'); set.push('perms = ?'); vals.push(JSON.stringify(permsIn(b.perms))); }
+    if (b.active !== undefined) { if (u.id === me.id) throw new HttpError(422, 'لا يمكنك إيقاف حسابك'); set.push('active = ?'); vals.push(b.active ? 1 : 0); }
+    if (b.password !== undefined) { if (String(b.password).length < 10) throw new HttpError(422, 'كلمة المرور 10 أحرف على الأقل'); set.push('password_hash = ?'); vals.push(hashPassword(b.password)); }
+    if (!set.length) throw new HttpError(422, 'لا يوجد ما يُحدَّث');
+    db.run(`UPDATE users SET ${set.join(', ')} WHERE id = ?`, ...vals, u.id); return { item: rowUser(db.get('SELECT * FROM users WHERE id = ?', u.id)) }; });
+  on('DELETE', '/api/admin/users/:id', (req, res, p) => { const me = auth(req, 'super'), u = db.get('SELECT * FROM users WHERE id = ?', Number(p.id));
+    if (!u) throw new HttpError(404, 'المشرف غير موجود'); if (u.id === me.id) throw new HttpError(422, 'لا يمكنك حذف حسابك'); if (u.role === 'super') throw new HttpError(422, 'لا يُحذف حساب السوبر أدمن');
+    db.run('DELETE FROM users WHERE id = ?', u.id); return { ok: true }; });
+
+  async function serveStatic(req, res, path) {
+    if (!staticRoot || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+    let rel; try { rel = decodeURIComponent(path); } catch { return false; }
+    if (rel.includes('\0')) return false;
+    let file = normalize(join(staticRoot, rel));
+    if (file !== staticRoot && !file.startsWith(staticRoot + sep)) return false;
+    // لا تُقدَّم ملفات الخادم نفسه ولا الملفات المخفية
+    const parts = file.slice(staticRoot.length).split(sep).filter(Boolean);
+    if (parts.some(x => x.startsWith('.')) || parts[0] === 'backend') return false;
+    try { let st = await stat(file); if (st.isDirectory()) { file = join(file, 'index.html'); st = await stat(file); } if (!st.isFile()) return false; } catch { return false; }
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600' });
+    res.end(req.method === 'HEAD' ? undefined : data); return true;
+  }
+
+  return async function handler(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin'); res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    const url = new URL(req.url, 'http://local');
+    try {
+      cors(req, res);
+      if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+      for (const r of routes) { if (r.method !== req.method && !(r.method === 'GET' && req.method === 'HEAD')) continue; const m = url.pathname.match(r.re); if (!m) continue;
+        const out = await r.fn(req, res, m.groups || {}, url); if (!res.headersSent && out !== undefined) send(res, 200, out); return; }
+      if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'المسار غير موجود');
+      if (await serveStatic(req, res, url.pathname)) return;
+      send(res, 404, { error: 'غير موجود' });
+    } catch (e) {
+      if (e instanceof HttpError) return send(res, e.status, { error: e.message }, e.extra || {});
+      console.error(e); send(res, 500, { error: 'خطأ في الخادم' });
+    }
+  };
+}
+
+// أول تشغيل: حساب المدير من متغيرات البيئة، وبيانات الموقع الأصلية
+export function bootstrap(db, { adminUser, adminPass, seed }) {
+  const notes = [];
+  if (!db.get('SELECT id FROM users LIMIT 1')) {
+    if (adminUser && adminPass) {
+      if (String(adminPass).length < 10) throw new Error('ADMIN_PASSWORD يجب أن تكون 10 أحرف على الأقل');
+      db.run('INSERT INTO users (username, password_hash, created_at, role) VALUES (?, ?, ?, ?)', adminUser, hashPassword(adminPass), now(), 'super'); notes.push('أُنشئ حساب السوبر أدمن: ' + adminUser);
+    } else notes.push('لا يوجد مستخدم بعد. ضع ADMIN_USERNAME وADMIN_PASSWORD في ملف .env ثم أعد التشغيل.');
+  }
+  if (seed && !db.get('SELECT id FROM products LIMIT 1') && !db.get('SELECT id FROM services LIMIT 1')) {
+    db.tx(() => {
+      const t = now();
+      (seed.products || []).forEach((p, i) => db.run('INSERT INTO products (id, logo, name, name_en, kind, kind_en, description, description_en, status, cat, price, sort, created_at, updated_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', randomUUID(), p.logo || '', p.name, p.name_en || '', p.kind || '', p.kind_en || '', p.desc || '', p.desc_en || '', p.status || 'dev', p.cat || 'trade', p.price || '', i + 1, t, t, JSON.stringify(p.details || {})));
+      (seed.services || []).forEach((s, i) => db.run('INSERT INTO services (id, orig, name, name_en, description, description_en, price, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', randomUUID(), s.orig || s.name, s.name, s.name_en || '', s.desc || '', s.desc_en || '', s.price || '', i + 1, t, t));
+      if (seed.content && !db.get("SELECT key FROM content WHERE key = 'site'")) db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?)", JSON.stringify(seed.content), t);
+    });
+    notes.push('أُضيفت منتجات الموقع وخدماته الأصلية');
+  }
+  return notes;
+}
