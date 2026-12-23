@@ -1,0 +1,91 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { createServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { openDb, migrate } from '../src/db.js';
+import { createApp, bootstrap } from '../src/app.js';
+
+const dashboard = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dashboard', 'index.html'), 'utf8');
+const start = dashboard.indexOf('const SAME_ORIGIN_API = '), end = dashboard.indexOf('const online = ', start);
+
+async function setup({ remembered = '', token = '', health = false, content = '' } = {}) {
+  const calls = [], c = {
+    location: { protocol: 'http:', origin: 'http://site.test' }, APIKEY: 'api', TOKKEY: 'token', URL, DB: { applicationDrafts: [] }, uid: () => 'draft-id',
+    localStorage: { getItem: () => JSON.stringify({ url: remembered }) },
+    sessionStorage: { getItem: key => key === 'token' ? token : JSON.stringify({ username: 'admin' }) },
+    fetch: async (url, opts) => { calls.push({ url, opts }); return url.endsWith('/api/health') ? { ok: health, json: async () => ({ ok: health }) } : { ok: !!content, text: async () => content }; }
+  };
+  vm.createContext(c); vm.runInContext(dashboard.slice(start, end) + '\nthis.configure = configureBackend; this.apiState = API; this.discovered = () => backendDiscovered;', c);
+  await c.configure(); return { c, calls };
+}
+
+test('same-origin backend is discovered and tokens are never sent to another backend', async () => {
+  const { c, calls } = await setup({ remembered: 'http://old.test', token: 'old-token', health: true });
+  assert.equal(c.apiState.url, 'http://site.test'); assert.equal(c.apiState.token, ''); assert.equal(c.discovered(), true);
+  assert.equal(calls.length, 1); assert.equal(calls[0].opts.headers, undefined);
+  const same = await setup({ remembered: 'http://site.test', token: 'same-token', health: true });
+  assert.equal(same.c.apiState.token, 'same-token');
+});
+
+test('site content can identify a separate backend without evaluating its script', async () => {
+  const content = 'window.SAINTRA_CONTENT = {"settings":{"apiUrl":"https://api.example.test","note":"quoted } brace"}}; window.bad = true;';
+  const { c } = await setup({ remembered: 'https://api.example.test', token: 'saved-token', content });
+  assert.equal(c.apiState.url, 'https://api.example.test'); assert.equal(c.apiState.token, 'saved-token'); assert.equal(c.bad, undefined);
+});
+
+test('a fresh dashboard signs in to the discovered backend and syncs a safe draft', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'saintra-dashboard-auth-')), db = openDb(':memory:'); migrate(db);
+  bootstrap(db, { adminUser: 'integration-admin', adminPass: 'integration-password' });
+  const server = createServer(createApp({ db, config: { jwtSecret: 'x'.repeat(40), uploadDir: dir } }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const origin = 'http://127.0.0.1:' + server.address().port, local = new Map(), session = new Map(), messages = [];
+    const storage = map => ({ getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) });
+    const key = 'hero-auth-integration', draft = { ar: 'عنوان الاختبار', en: 'Integration title' };
+    let failContent = false;
+    const request = (...args) => { if (failContent && String(args[0]).endsWith('/api/admin/content')) { failContent = false; throw new Error('simulated network failure'); } return fetch(...args); };
+    const c = { location: { protocol: 'http:', origin }, APIKEY: 'api', TOKKEY: 'token', KEY: 'dashboard', URL, fetch: request, JSON, Promise,
+      DB: { texts: {}, nums: {}, settings: {}, departments: [], faq: [], projects: [], services: [], orders: [], applications: [], applicationDrafts: [], pageTextDrafts: { [key]: draft }, pageTextBases: {}, pageTextConflicts: {}, pageValueDrafts: {} },
+      uid: () => 'draft-id', localStorage: storage(local), sessionStorage: storage(session), fresh: () => ({ settings: {} }),
+      toast: s => messages.push(s), $: () => null, tr: s => s, can: () => true, mapOrder: x => x, save() {}, memOnly: false, MSG: {}, clearInterval() {}, setTimeout, showSignIn() {}, renderNav() {}, cur: 'page:home' };
+    c.hasTextDraft = key => Object.prototype.hasOwnProperty.call(c.DB.pageTextDrafts, key);
+    const end = dashboard.indexOf('/* ===== ملف المحتوى', start);
+    vm.createContext(c); vm.runInContext(dashboard.slice(start, end) + '\nthis.configure = configureBackend; this.signIn = login; this.signOut = logout; this.sync = pull; this.retry = retryBackend; this.status = () => ({ ready: ready(), discovered: backendDiscovered, token: API.token });', c);
+    await c.configure(); assert.equal(c.status().discovered, true); assert.equal(c.status().ready, false);
+    assert.equal(db.get("SELECT value FROM content WHERE key='site'"), undefined);
+    await c.signIn(origin, 'integration-admin', 'integration-password');
+    assert.equal(c.status().ready, true); assert.ok(c.status().token);
+    assert.equal(JSON.parse(db.get("SELECT value FROM content WHERE key='site'").value).texts[key].ar, draft.ar);
+    assert.equal((await (await fetch(origin + '/api/content')).json()).ar[key], draft.ar);
+    assert.equal(c.DB.pageTextDrafts[key], undefined);
+    failContent = true; await assert.rejects(c.sync(), /simulated network failure/); assert.equal(c.status().ready, false);
+    await c.retry(); assert.equal(c.status().ready, true); assert.ok(c.status().token);
+    await c.configure(); assert.equal(c.status().ready, true); assert.ok(c.status().token);
+    c.signOut(false); await c.configure(); assert.equal(c.status().ready, false); assert.equal(c.status().token, '');
+  } finally { await new Promise(resolve => server.close(resolve)); db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('settings forms retain concurrent server changes outside the edited fields', () => {
+  const first = dashboard.indexOf('function settingsPatch('), last = dashboard.indexOf('/* ===== الإعدادات والتصدير', first);
+  const c = {}; vm.createContext(c); vm.runInContext(dashboard.slice(first, last) + '\nthis.patch = settingsPatch;', c);
+  const result = c.patch({ phone: 'new phone', email: 'old email' }, { phone: 'old phone', email: 'old email' }, { phone: 'old phone', email: 'old email' }, { phone: 'server phone', email: 'server email' });
+  assert.equal(result.changes.phone, 'new phone'); assert.equal(result.changes.email, undefined); assert.deepEqual(Array.from(result.conflicts), ['phone']);
+});
+
+test('sign-in keeps the current editor and reports failures without clearing the draft', async () => {
+  const first = dashboard.indexOf('function showSignIn()'), last = dashboard.indexOf("addEventListener('popstate'", first);
+  const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; } }, error = { hidden: true, textContent: '' }, submit = { disabled: false };
+  const form = { elements: { p: { value: 'password' } } }, nodes = { authDialog: dialog, authError: error, authForm: form, authSubmit: submit, authClose: {}, authLater: {}, dlg: { open: false }, view: { querySelector: () => ({}) } };
+  let signedIn = false, goCount = 0, renders = 0;
+  const c = { $: id => nodes[id], backendDiscovered: true, online: () => signedIn, API: { url: 'http://site.test' }, cur: 'page:home', isEn: () => true,
+    FormData: class { get(key) { return key === 'u' ? 'admin' : 'password'; } }, login: async () => { if (!signedIn) throw new Error('invalid credentials'); },
+    setConn() {}, go() { goCount++; }, renderNav() { renders++; }, toast() {} };
+  vm.createContext(c); vm.runInContext(dashboard.slice(first, last) + '\nthis.show = showSignIn;', c); c.show(); assert.equal(dialog.open, true);
+  await form.onsubmit({ preventDefault() {}, target: form }); assert.equal(error.hidden, false); assert.match(error.textContent, /Sign-in failed/); assert.equal(form.elements.p.value, 'password');
+  signedIn = true; await form.onsubmit({ preventDefault() {}, target: form }); assert.equal(dialog.open, false); assert.equal(form.elements.p.value, ''); assert.equal(renders, 1); assert.equal(goCount, 0);
+});

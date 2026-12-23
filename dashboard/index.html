@@ -316,6 +316,7 @@ dialog{width:min(760px,94vw)}#dfields{max-height:min(68vh,760px);overflow-y:auto
 </main>
 </div>
 <dialog id="dlg"><form method="dialog" id="dform"><div class="dh"><h3 id="dttl"></h3><button class="x" value="cancel" aria-label="إغلاق">✕</button></div><div class="db"><div class="form" id="dfields"></div></div><div class="df"><button class="btn pri" value="ok" id="dok">حفظ</button><button class="btn" value="cancel">إلغاء</button></div></form></dialog>
+<dialog id="authDialog" aria-labelledby="authTitle"><form id="authForm"><div class="dh"><h3 id="authTitle">تسجيل الدخول إلى اللوحة</h3><button class="x" type="button" id="authClose" aria-label="إغلاق">✕</button></div><div class="db"><p>اتصلت اللوحة بخادم الموقع. سجّل الدخول لحفظ التعديلات ومزامنة المسودات.</p><div class="form"><label class="full">اسم المستخدم<input name="u" autocomplete="username" required></label><label class="full">كلمة المرور<input name="p" type="password" autocomplete="current-password" required></label></div><p id="authError" role="alert" hidden></p></div><div class="df"><button class="btn pri" id="authSubmit" type="submit">تسجيل الدخول</button><button class="btn" type="button" id="authLater">لاحقًا</button></div></form></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="fileIn" accept="application/json" hidden>
 <script>
@@ -367,47 +368,128 @@ if (!DB || DB.version !== 2) {
   DB = fresh();
   if (old) { DB.orders = (old.orders || []).map(o => ({ ...o, items: parseItems(o.items), status: OST[o.status] ? o.status : 'new' })); DB.applications = old.applications || []; }
 }
+// Keep existing local text edits as drafts until they are confirmed on the server.
+if (!DB.pageTextDrafts || typeof DB.pageTextDrafts !== 'object' || Array.isArray(DB.pageTextDrafts)) DB.pageTextDrafts = { ...(DB.texts || {}) };
+if (!DB.pageTextBases || typeof DB.pageTextBases !== 'object' || Array.isArray(DB.pageTextBases)) DB.pageTextBases = {};
+if (!DB.pageTextConflicts || typeof DB.pageTextConflicts !== 'object' || Array.isArray(DB.pageTextConflicts)) DB.pageTextConflicts = {};
+if (!DB.pageValueDrafts || typeof DB.pageValueDrafts !== 'object' || Array.isArray(DB.pageValueDrafts)) DB.pageValueDrafts = {};
+if (!DB.pageValueConflicts || typeof DB.pageValueConflicts !== 'object' || Array.isArray(DB.pageValueConflicts)) DB.pageValueConflicts = {};
+if (!Array.isArray(DB.applicationDrafts)) DB.applicationDrafts = (DB.applications || []).filter(x => !x.sample).map(x => ({ ...x }));
 let tt; const toast = t => { const el = $('toast'); el.textContent = typeof tr === 'function' ? tr(t) : t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2000); };
 let st; const save = (sync = true) => { if (!projectConflicts.has(DB)) DB.products = DB.projects; DB.updated = new Date().toISOString(); try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { memOnly = true; } renderNav(); if (sync && online()) { clearTimeout(st); st = setTimeout(pushContent, 700); } if (typeof liveSave === 'function') liveSave(); };
-const tv = k => DB.texts[k] || { ar: k, en: en(k) };
-const nv = f => DB.nums[f.k] ?? f.v;
+const hasTextDraft = k => Object.prototype.hasOwnProperty.call(DB.pageTextDrafts || {}, k);
+const tv = k => (hasTextDraft(k) ? DB.pageTextDrafts[k] : DB.texts[k]) || { ar: k, en: en(k) };
+const extraValue = (type, key, fallback) => Object.prototype.hasOwnProperty.call(DB.pageValueDrafts || {}, type + ':' + key) ? DB.pageValueDrafts[type + ':' + key].value ?? fallback : (type === 'n' ? DB.nums[key] : DB.settings[key]) ?? fallback;
+const nv = f => extraValue('n', f.k, f.v);
 
 /* ===== الخادم (اختياري) ===== */
+const SAME_ORIGIN_API = /^https?:$/.test(location.protocol) ? location.origin : '';
 const API = { url: '', token: '', state: 'off', user: null };
-try { API.url = (JSON.parse(localStorage.getItem(APIKEY) || '{}').url || ''); API.token = sessionStorage.getItem(TOKKEY) || ''; API.user = JSON.parse(sessionStorage.getItem(TOKKEY + '-user') || 'null'); } catch (e) {}
+let storedBackend = '', storedToken = '', storedUser = null, backendDiscovered = false, serverReady = false, lastSyncError = '';
+try { storedBackend = (JSON.parse(localStorage.getItem(APIKEY) || '{}').url || '').replace(/\/+$/, ''); storedToken = sessionStorage.getItem(TOKKEY) || ''; storedUser = JSON.parse(sessionStorage.getItem(TOKKEY + '-user') || 'null'); } catch (e) {}
+API.url = storedBackend || SAME_ORIGIN_API; API.token = storedBackend ? storedToken : ''; API.user = API.token ? storedUser : null;
+if (!Object.prototype.hasOwnProperty.call(DB, 'applicationDraftBackend')) DB.applicationDraftBackend = storedBackend;
+DB.applicationDrafts = DB.applicationDrafts.map(x => x.id ? x : { ...x, id: uid() });
+function contentApiUrl(script) {
+  const marker = /window\.SAINTRA_CONTENT\s*=\s*/.exec(script); if (!marker) return '';
+  const start = script.indexOf('{', marker.index + marker[0].length); if (start < 0) return '';
+  let depth = 0, quoted = false, escaped = false;
+  for (let i = start; i < script.length; i++) { const ch = script[i]; if (quoted) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') quoted = false; } else if (ch === '"') quoted = true; else if (ch === '{') depth++; else if (ch === '}' && --depth === 0) { try { const u = JSON.parse(script.slice(start, i + 1)).settings?.apiUrl || ''; const parsed = new URL(u); return /^https?:$/.test(parsed.protocol) ? u.replace(/\/+$/, '') : ''; } catch (e) { return ''; } } }
+  return '';
+}
+async function configureBackend() {
+  let detected = '';
+  if (SAME_ORIGIN_API) {
+    try { const r = await fetch(SAME_ORIGIN_API + '/api/health', { cache: 'no-store' }); if (r.ok && (await r.json()).ok === true) detected = SAME_ORIGIN_API; } catch (e) {}
+    if (!detected) try { const r = await fetch(SAME_ORIGIN_API + '/content.js', { cache: 'no-store' }); if (r.ok) detected = contentApiUrl(await r.text()); } catch (e) {}
+  }
+  if (detected) { API.url = detected; backendDiscovered = true; API.token = detected === storedBackend ? storedToken : ''; API.user = API.token ? storedUser : null; }
+}
 const online = () => !!(API.url && API.token);
-async function api(method, path, body) {
-  const r = await fetch(API.url.replace(/\/+$/, '') + path, { method, headers: { 'Content-Type': 'application/json', ...(API.token ? { Authorization: 'Bearer ' + API.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+const ready = () => online() && serverReady;
+async function api(method, path, body, extraHeaders = {}) {
+  const r = await fetch(API.url.replace(/\/+$/, '') + path, { method, headers: { 'Content-Type': 'application/json', ...(API.token ? { Authorization: 'Bearer ' + API.token } : {}), ...extraHeaders }, body: body ? JSON.stringify(body) : undefined });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && API.token) { logout(true); throw new Error('انتهت الجلسة، سجّل الدخول من جديد'); }
   if (!r.ok) throw new Error(d.error || ('خطأ ' + r.status));
   return d;
 }
-function setConn(s) { API.state = s; const sf = $('sideFoot'); if (sf) sf.textContent = s === 'live' || s === 'on' ? 'كل ما تحفظه هنا يظهر في الموقع فورًا.' : 'التعديلات تظهر في الموقع فورًا بعد ربط اللوحة بخادم ساينترا من «الإعدادات».'; const c = $('conn'); if (!c) return; c.className = 'conn ' + (s === 'on' || s === 'live' ? 'on' : s === 'err' ? 'err' : ''); c.querySelector('span').textContent = s === 'live' ? 'متصلة: التعديلات تظهر بالموقع فورًا' : s === 'on' ? 'متصلة بالخادم' : s === 'err' ? 'تعذّر الاتصال بالخادم' : 'تعمل محليًا في هذا المتصفح'; }
+function setConn(s) { API.state = s; const sf = $('sideFoot'); if (sf) sf.textContent = tr(s === 'live' || s === 'on' ? 'كل ما تحفظه هنا يظهر في الموقع فورًا.' : backendDiscovered && !online() ? 'سجّل الدخول لحفظ التعديلات على خادم الموقع.' : 'تعذّر مزامنة خادم الموقع؛ تبقى المسودات في هذا المتصفح.'); const c = $('conn'); if (!c) return; c.className = 'conn ' + (s === 'on' || s === 'live' ? 'on' : s === 'err' ? 'err' : ''); c.querySelector('span').textContent = tr(s === 'live' ? 'متصلة: التعديلات تظهر بالموقع فورًا' : s === 'on' ? 'متصلة بالخادم' : s === 'err' ? 'تعذّرت مزامنة الخادم' : backendDiscovered ? 'يلزم تسجيل الدخول' : 'الخادم غير متاح'); }
 const contentDoc = () => ({ texts: DB.texts, nums: DB.nums, departments: DB.departments, faq: DB.faq, settings: DB.settings });
-async function pushContent() { try { await api('PUT', '/api/admin/content', contentDoc()); setConn('on'); } catch (e) { setConn('err'); toast('لم يُحفظ على الخادم: ' + e.message); } }
+const LOCAL_RECOVERY_KEY = 'saintra-dashboard-before-server-v1';
+function preserveLocalData() { const previous = localStorage.getItem(KEY); if (previous && !localStorage.getItem(LOCAL_RECOVERY_KEY)) localStorage.setItem(LOCAL_RECOVERY_KEY, previous); }
+let contentWrites = Promise.resolve();
+let contentRevision = null;
+async function pushContent() { const doc = JSON.parse(JSON.stringify(contentDoc())), write = contentWrites.then(async () => { if (!ready() || typeof contentRevision !== 'string') throw new Error('يلزم تسجيل الدخول ومزامنة الخادم قبل الحفظ'); const result = await api('PUT', '/api/admin/content', doc, { 'If-Match': contentRevision }); if (typeof result.revision !== 'string') throw new Error('الخادم لا يدعم التحقق من تعارض التعديلات'); contentRevision = result.revision; if (result.content) { if (result.content.texts) DB.serverTextSnapshot = JSON.parse(JSON.stringify(result.content.texts)); DB.serverNumSnapshot = { ...(result.content.nums || {}) }; DB.serverSettingsSnapshot = { ...fresh().settings, ...(result.content.settings || {}) }; } return result; }); contentWrites = write.catch(() => {}); try { await write; setConn('on'); return true; } catch (e) { setConn('err'); toast('لم يُحفظ على الخادم: ' + e.message); return false; } }
 const mapOrder = o => ({ ...o, date: (o.created_at || o.date || '').slice(0, 10) });
 async function pull() {
-  try { const me = await api('GET', '/api/auth/me'); API.user = me.user; sessionStorage.setItem(TOKKEY + '-user', JSON.stringify(me.user)); } catch (e) { if (!API.token) throw e; }
+  serverReady = false;
+  try {
+  const me = await api('GET', '/api/auth/me'); API.user = me.user; try { sessionStorage.setItem(TOKKEY + '-user', JSON.stringify(me.user)); } catch (e) {}
   const none = { items: [] };
-  const [c, p, s, o] = await Promise.all([api('GET', '/api/admin/content'), api('GET', '/api/admin/projects'), api('GET', '/api/admin/services'), can('orders') ? api('GET', '/api/admin/orders') : none]);
+  const [c, p, s, o, a] = await Promise.all([api('GET', '/api/admin/content'), api('GET', '/api/admin/projects'), api('GET', '/api/admin/services'), can('orders') ? api('GET', '/api/admin/orders') : none, can('applications') ? api('GET', '/api/admin/applications') : none]);
+  preserveLocalData();
+  contentRevision = typeof c.revision === 'string' ? c.revision : null;
   const d = c.content || {};
-  if (d.texts) DB.texts = d.texts; if (d.nums) DB.nums = d.nums; if (Array.isArray(d.departments) && d.departments.length) DB.departments = d.departments; if (Array.isArray(d.faq) && d.faq.length) DB.faq = d.faq; if (d.settings) Object.assign(DB.settings, d.settings);
-  if (p.items.length) DB.projects = p.items; if (s.items.length) DB.services = s.items;
-  DB.orders = o.items.map(mapOrder); save(false); setConn('on');
+  const texts = d.texts || {}, safeDrafts = {}; DB.pageTextConflicts = {};
+  for (const [k, draft] of Object.entries(DB.pageTextDrafts || {})) {
+    const serverValue = texts[k] ?? null, baseKnown = Object.prototype.hasOwnProperty.call(DB.pageTextBases || {}, k);
+    if (JSON.stringify(draft) === JSON.stringify(serverValue)) { delete DB.pageTextDrafts[k]; delete DB.pageTextBases[k]; }
+    else if ((baseKnown && JSON.stringify(DB.pageTextBases[k]) === JSON.stringify(serverValue)) || (!baseKnown && serverValue === null)) safeDrafts[k] = JSON.stringify(draft);
+    else DB.pageTextConflicts[k] = true;
+  }
+  DB.texts = texts; DB.serverTextSnapshot = JSON.parse(JSON.stringify(texts));
+  DB.nums = d.nums || {}; DB.departments = Array.isArray(d.departments) ? d.departments : []; DB.faq = Array.isArray(d.faq) ? d.faq : [];
+  DB.settings = { ...fresh().settings, ...(d.settings || {}) }; DB.projects = p.items; DB.services = s.items;
+  DB.pageValueDrafts ||= {}; DB.pageValueConflicts = {}; const safeValues = {};
+  for (const [key, draft] of Object.entries(DB.pageValueDrafts)) {
+    const type = key.slice(0, 1), name = key.slice(2), serverValue = (type === 'n' ? DB.nums[name] : DB.settings[name]) ?? null;
+    if (JSON.stringify(draft.value) === JSON.stringify(serverValue)) delete DB.pageValueDrafts[key];
+    else if (draft.baseKnown && JSON.stringify(draft.base) === JSON.stringify(serverValue)) { if (can(type === 'n' ? 'content' : 'settings')) safeValues[key] = JSON.stringify(draft); }
+    else DB.pageValueConflicts[key] = true;
+  }
+  DB.serverNumSnapshot = { ...DB.nums }; DB.serverSettingsSnapshot = { ...DB.settings };
+  const sampleOrders = (DB.orders || []).filter(x => x.sample), sampleApplications = (DB.applications || []).filter(x => x.sample);
+  DB.orders = [...o.items.map(mapOrder), ...sampleOrders]; DB.applications = [...a.items, ...sampleApplications];
+  serverReady = true; let syncError = false;
+  const canSyncTexts = can('content') && Object.keys(safeDrafts).length;
+  if ((canSyncTexts || Object.keys(safeValues).length) && contentRevision !== null) {
+    const nums = DB.nums, settings = DB.settings; DB.nums = { ...nums }; DB.settings = { ...settings };
+    DB.texts = { ...texts }; for (const k of Object.keys(safeDrafts)) { if (DB.pageTextDrafts[k] === null) delete DB.texts[k]; else DB.texts[k] = DB.pageTextDrafts[k]; }
+    if (!canSyncTexts) DB.texts = texts;
+    for (const key of Object.keys(safeValues)) { const obj = key[0] === 'n' ? DB.nums : DB.settings, name = key.slice(2), value = DB.pageValueDrafts[key].value; if (value === null) delete obj[name]; else obj[name] = value; }
+    save(false);
+    if (await pushContent()) { if (canSyncTexts) for (const [k, value] of Object.entries(safeDrafts)) if (hasTextDraft(k) && JSON.stringify(DB.pageTextDrafts[k]) === value) { delete DB.pageTextDrafts[k]; delete DB.pageTextBases[k]; } for (const [key, value] of Object.entries(safeValues)) if (JSON.stringify(DB.pageValueDrafts[key]) === value) delete DB.pageValueDrafts[key]; DB.serverNumSnapshot = { ...DB.nums }; DB.serverSettingsSnapshot = { ...DB.settings }; }
+    else { DB.texts = texts; DB.nums = nums; DB.settings = settings; syncError = true; }
+  }
+  if ((canSyncTexts || Object.keys(safeValues).length) && contentRevision === null) syncError = true;
+  if (can('applications') && (!DB.applicationDraftBackend || DB.applicationDraftBackend === API.url)) {
+    save(false); // Persist generated draft IDs before any idempotent import attempt.
+    for (const draft of [...DB.applicationDrafts]) { try { if (memOnly) throw new Error('تعذّر حفظ معرّف المسودة محليًا'); const saved = await api('POST', '/api/admin/applications', draft); if (!DB.applications.some(x => x.id === saved.item.id)) DB.applications.push(saved.item); DB.applicationDrafts = DB.applicationDrafts.filter(x => x.id !== draft.id); save(false); } catch (e) { syncError = true; toast('بعض طلبات التوظيف المحلية لم تُزامن: ' + e.message); } }
+  }
+  save(false); setConn(syncError ? 'err' : 'on');
+  if (syncError) throw new Error('بعض المسودات لم تُزامن. راجع الاتصال وأعد المحاولة.');
+  lastSyncError = '';
+  } catch (e) { lastSyncError = e.message || String(e); throw e; }
 }
 async function login(url, username, password) {
-  API.url = url.trim().replace(/\/+$/, ''); try { localStorage.setItem(APIKEY, JSON.stringify({ url: API.url })); } catch (e) {}
-  const r = await api('POST', '/api/auth/login', { username, password }); API.token = r.token; API.user = r.user; try { sessionStorage.setItem(TOKKEY, r.token); sessionStorage.setItem(TOKKEY + '-user', JSON.stringify(r.user)); } catch (e) {}
-  const p = await api('GET', '/api/admin/projects');
-  if (!p.items.length && r.user.role === 'super') { // خادم جديد فارغ: ارفع بيانات اللوحة إليه أول مرة
-    await api('PUT', '/api/admin/content', contentDoc());
-    for (const x of DB.projects) await api('POST', '/api/admin/projects', x);
-    for (const x of DB.services) await api('POST', '/api/admin/services', x);
-  }
+  API.url = backendDiscovered ? API.url : url.trim().replace(/\/+$/, '');
+  const r = await api('POST', '/api/auth/login', { username, password }); API.token = r.token; API.user = r.user; storedBackend = API.url; storedToken = r.token; storedUser = r.user; try { sessionStorage.setItem(TOKKEY, r.token); sessionStorage.setItem(TOKKEY + '-user', JSON.stringify(r.user)); } catch (e) {}
+  try { localStorage.setItem(APIKEY, JSON.stringify({ url: API.url })); } catch (e) {}
   await pull();
 }
-function logout(expired) { API.token = ''; API.user = null; clearInterval(MSG.timer); try { sessionStorage.removeItem(TOKKEY); sessionStorage.removeItem(TOKKEY + '-user'); } catch (e) {} setConn('off'); if (expired) toast('انتهت الجلسة. سجّل الدخول من جديد من الإعدادات.'); }
+function logout(expired) { API.token = ''; API.user = null; storedToken = ''; storedUser = null; serverReady = false; contentRevision = null; clearInterval(MSG.timer); try { sessionStorage.removeItem(TOKKEY); sessionStorage.removeItem(TOKKEY + '-user'); } catch (e) {} setConn('off'); if (expired) { toast('انتهت الجلسة، سجّل الدخول من جديد'); setTimeout(showSignIn, 0); } }
+let reconnecting = null;
+const syncErrorMessage = message => isEn() ? 'Server sync failed: ' + tr(message) : 'تعذّرت مزامنة الخادم: ' + message;
+async function retryBackend() {
+  if (reconnecting) return reconnecting;
+  reconnecting = (async () => { try { await configureBackend(); if (!backendDiscovered) throw new Error('تعذّر العثور على خادم الموقع'); if (!online()) { setConn('off'); showSignIn(); return; } await pull(); renderNav(); toast('تمت مزامنة الخادم'); } catch (e) { lastSyncError = e.message || String(e); setConn('err'); toast(syncErrorMessage(lastSyncError)); } })();
+  try { await reconnecting; } finally { reconnecting = null; }
+}
+function reportNotReady(draftsSaved = false) {
+  if (!online() && backendDiscovered) { toast(draftsSaved ? 'لم يُنشر على خادم الموقع. المسودات محفوظة محليًا؛ سجّل الدخول لمزامنتها.' : 'سجّل الدخول لحفظ التعديلات على خادم الموقع.'); setTimeout(showSignIn, 0); }
+  else { toast(online() ? syncErrorMessage(lastSyncError || 'حاول مجددًا') : 'خادم الموقع غير متاح؛ تحقق من تشغيله.'); setTimeout(retryBackend, 0); }
+}
 
 /* ===== ملف المحتوى الذي يقرؤه الموقع ===== */
 function buildContent() {
@@ -439,31 +521,56 @@ const NAV = [
   ['البيانات', [['projects', 'قائمة المشاريع', 'box'], ['roadmap', 'خارطة المشاريع', 'road'], ['services', 'قائمة الخدمات', 'tool'], ['departments', 'قائمة الأقسام', 'grid'], ['faq', 'قائمة الأسئلة', 'q'], ['applications', 'طلبات التوظيف', 'team']]],
   ['', [['users', 'المشرفون والصلاحيات', 'shield'], ['settings', 'الإعدادات والتصدير', 'gear']]]
 ];
+const dashboardPath = v => v.startsWith('page:') ? '/dashboard/pages/' + (v.slice(5) === 'products' ? 'projects' : v.slice(5)) : '/dashboard/' + v;
+const dashboardView = path => {
+  if (/^\/dashboard\/?(?:index\.html)?$/.test(path)) return 'overview';
+  const m = path.match(/^\/dashboard\/(?:pages\/([a-z-]+)|([a-z-]+))\/?$/);
+  if (!m) return 'overview';
+  if (m[1]) { const id = m[1] === 'projects' ? 'products' : m[1]; return SEED.tabs.some(t => t.id === id) ? 'page:' + id : 'overview'; }
+  return NAV.some(([, items]) => items.some(([id]) => id === m[2] && !id.startsWith('page:'))) ? m[2] : 'overview';
+};
 let cur = 'overview';
+const SIDEBAR_SCROLL_KEY = 'saintra-dashboard-sidebar-scroll';
+let sidebarReady = false;
+function rememberSidebar() { try { sessionStorage.setItem(SIDEBAR_SCROLL_KEY, JSON.stringify({ view: cur, top: $('side').scrollTop })); } catch (e) {} }
+function restoreSidebar() {
+  if (sidebarReady) return;
+  const side = $('side'); let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(SIDEBAR_SCROLL_KEY) || 'null'); } catch (e) {}
+  if (saved && saved.view === cur && Number.isFinite(saved.top)) side.scrollTop = saved.top;
+  else {
+    const active = $('nav').querySelector('[data-v].on');
+    if (active) { const viewport = side.getBoundingClientRect(), item = active.getBoundingClientRect(); if (item.top < viewport.top) side.scrollTop += item.top - viewport.top; else if (item.bottom > viewport.bottom) side.scrollTop += item.bottom - viewport.bottom; }
+  }
+  sidebarReady = true; rememberSidebar();
+}
+$('side').addEventListener('scroll', () => { if (sidebarReady) rememberSidebar(); }, { passive: true });
 function renderNav() {
+  const side = $('side'), scrollTop = side.scrollTop;
   $('nav').innerHTML = NAV.map(([g, items]) => { items = items.filter(([k]) => can(VIEW_PERM(k)) || (k === 'users' && !online())); return !items.length ? '' : (g ? `<div class="grp">${g}</div>` : '') + items.map(([k, t, i]) => { const n = k === 'messages' ? unreadCount() : k === 'orders' ? DB.orders.filter(o => o.status === 'new').length : k === 'applications' ? DB.applications.filter(o => o.status === 'new').length : 0;
     return `<button data-v="${k}" class="${k === cur ? 'on' : ''}">${ic(i)}${esc(t)}${n ? `<span class="n">${n}</span>` : ''}</button>`; }).join(''); }).join('');
+  side.scrollTop = scrollTop;
 }
 $('nav').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { go(b.dataset.v); $('side').classList.remove('open'); } });
 $('burger').onclick = () => $('side').classList.toggle('open');
-function go(v) { if (!can(VIEW_PERM(v)) && !(v === 'users')) v = 'overview'; if (v !== 'messages') clearInterval(MSG.timer); cur = v; document.body.classList.toggle('wamode', v === 'messages'); renderNav(); if (v.startsWith('page:')) pageView(v.slice(5)); else (VIEWS_R[v] || listView)(v); window.scrollTo(0, 0); }
+function go(v, { replace = false } = {}) { if (!can(VIEW_PERM(v)) && !(v === 'users')) { v = 'overview'; replace = true; } const path = dashboardPath(v); if (location.protocol !== 'file:' && location.pathname !== path) { try { history[replace ? 'replaceState' : 'pushState'](null, '', path + location.search); } catch (e) {} } if (v !== 'messages') clearInterval(MSG.timer); cur = v; document.body.classList.toggle('wamode', v === 'messages'); renderNav(); restoreSidebar(); rememberSidebar(); if (v.startsWith('page:')) pageView(v.slice(5)); else (VIEWS_R[v] || listView)(v); window.scrollTo(0, 0); }
 const head = (t, s, act = '') => { $('ttl').textContent = t; $('sub').textContent = s; $('topAct').innerHTML = act; };
 
 /* ===== تبويب لكل صفحة: كاردات أكورديون، وحقلان عربي/إنجليزي لكل نص ===== */
 const rows = s => Math.min(8, Math.max(1, Math.ceil(String(s || '').length / 52)));
 const ro = ' readonly tabindex="-1"';
 function fieldHTML(f, n) {
-  if (f.t === 'num') { const v = nv(f), chg = DB.nums[f.k] !== undefined && String(DB.nums[f.k]) !== String(f.v);
+  if (f.t === 'num') { const v = nv(f), chg = Object.prototype.hasOwnProperty.call(DB.pageValueDrafts || {}, 'n:' + f.k) || DB.nums[f.k] !== undefined && String(DB.nums[f.k]) !== String(f.v);
     return `<div class="fr num${chg ? ' chg' : ''}" data-f="n:${esc(f.k)}" data-s="${esc(f.v + ' ' + (f.label || ''))}"><span class="no">${n}</span><label>الرقم<em>يكتب مرة واحدة ويظهر في اللغتين</em><input data-num="${esc(f.k)}" data-def="${esc(f.v)}" value="${esc(v)}" inputmode="numeric" dir="ltr"${ro}></label><div class="hint">${f.label ? 'النص تحته في الحقل التالي' : ''}</div><button class="rs" type="button" data-rs="n:${esc(f.k)}" title="رجوع للنص الأصلي" aria-label="رجوع للنص الأصلي">↺</button></div>`; }
-  if (f.t === 'set') { const v = DB.settings[f.k] ?? '';
+  if (f.t === 'set') { const v = extraValue('s', f.k, '');
     return `<div class="fr set" data-f="s:${esc(f.k)}" data-s="${esc(f.label + ' ' + v)}"><span class="no">${n}</span><label>${esc(f.label)}<input data-set="${esc(f.k)}" value="${esc(v)}" ${f.dir ? `dir="${f.dir}"` : ''} placeholder="${/^(facebook|linkedin|instagram)$/.test(f.k) ? 'https://…' : ''}"${ro}></label><span></span><span></span></div>`; }
-  const v = tv(f.k), chg = !!DB.texts[f.k];
+  const v = tv(f.k), chg = !!DB.texts[f.k] || hasTextDraft(f.k);
   return `<div class="fr${chg ? ' chg' : ''}" data-f="t:${esc(f.k)}" data-s="${esc(f.k + ' ' + v.ar + ' ' + v.en)}"><span class="no">${n}</span>
     <label>عربي<textarea dir="rtl" rows="${rows(v.ar)}" data-k="${esc(f.k)}" data-l="ar"${ro}>${esc(v.ar)}</textarea></label>
     <label>إنجليزي<textarea dir="ltr" rows="${rows(v.en)}" data-k="${esc(f.k)}" data-l="en"${ro}>${esc(v.en)}</textarea></label>
     <button class="rs" type="button" data-rs="t:${esc(f.k)}" title="رجوع للنص الأصلي" aria-label="رجوع للنص الأصلي">↺</button></div>`;
 }
-const secEdited = s => s.fields.some(f => f.t === 'num' ? DB.nums[f.k] !== undefined && String(DB.nums[f.k]) !== String(f.v) : f.t === 'set' ? false : !!DB.texts[f.k]);
+const secEdited = s => s.fields.some(f => f.t === 'num' ? Object.prototype.hasOwnProperty.call(DB.pageValueDrafts || {}, 'n:' + f.k) || DB.nums[f.k] !== undefined && String(DB.nums[f.k]) !== String(f.v) : f.t === 'set' ? Object.prototype.hasOwnProperty.call(DB.pageValueDrafts || {}, 's:' + f.k) : !!DB.texts[f.k] || hasTextDraft(f.k));
 const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 let editingSecs = 0;
 function pageView(id) {
@@ -472,7 +579,7 @@ function pageView(id) {
   editingSecs = 0;
   head(T.title, 'كل قسم من الصفحة في كارد. افتح الكارد واضغط «تعديل» لتعدّل نصوصه، ثم «حفظ».', `<button class="btn" id="openAll">فتح الكل</button><button class="btn" id="closeAll">إغلاق الكل</button>`);
   const secHTML = (s, i) => { let n = 0; return `<details class="acc" data-sec="${i}"><summary><span class="ix">${i + 1}</span><span>${esc(s.title)}</span><span class="meta">${secEdited(s) ? '<span class="edited">معدّل</span>' : ''}${s.fields.length} حقل<span class="edi" data-edit="${i}" role="button" tabindex="0" title="تعديل هذا القسم" aria-label="تعديل هذا القسم">${PEN}</span>${chev}</span></summary><div class="fields"><div class="edbar"><span class="edst">الحقول مقفلة. اضغط «تعديل» لتغييرها.</span><button type="button" class="btn sm" data-edit="${i}">${PEN}تعديل</button></div>${s.fields.map(f => fieldHTML(f, ++n)).join('')}<div class="edfoot" hidden><button type="button" class="btn pri" data-save="${i}">حفظ</button><button type="button" class="btn" data-cancel="${i}">إلغاء</button></div></div></details>`; };
-  $('view').innerHTML = `${notes[id] ? `<div class="note">${notes[id]}</div>` : ''}<div class="pgtools"><input class="search" id="fq" placeholder="ابحث عن نص في هذه الصفحة…"></div>${T.sections.map(secHTML).join('')}`;
+  $('view').innerHTML = `${Object.keys(DB.pageTextConflicts || {}).length || Object.keys(DB.pageValueConflicts || {}).length ? '<div class="note">تغيّرت بعض القيم على الخادم. راجع المسودات واحفظها بعد تأكيد الاستبدال.</div>' : Object.keys(DB.pageTextDrafts || {}).length || Object.keys(DB.pageValueDrafts || {}).length ? '<div class="note">توجد مسودات محفوظة محليًا وستُزامن عند الاتصال إذا لم تتعارض مع الخادم.</div>' : ''}${notes[id] ? `<div class="note">${notes[id]}</div>` : ''}<div class="pgtools"><input class="search" id="fq" placeholder="ابحث عن نص في هذه الصفحة…"></div>${T.sections.map(secHTML).join('')}`;
   $('openAll').onclick = () => $('view').querySelectorAll('.acc').forEach(d => d.open = true);
   $('closeAll').onclick = () => $('view').querySelectorAll('.acc').forEach(d => d.open = false);
   $('fq').oninput = e => { const q = e.target.value.trim().toLowerCase(); $('view').querySelectorAll('.acc').forEach(d => { let any = false; d.querySelectorAll('.fr').forEach(r => { const hit = !q || r.dataset.s.toLowerCase().includes(q) || [...r.querySelectorAll('textarea,input')].some(x => x.value.toLowerCase().includes(q)); r.classList.toggle('hide', !hit); any = any || hit; }); d.hidden = !any; if (q) d.open = any; }); };
@@ -480,18 +587,25 @@ function pageView(id) {
   const setEdit = (d, on) => { d.classList.toggle('editing', on); d.querySelectorAll('textarea,input[data-num],input[data-set]').forEach(x => { if (on) { x.removeAttribute('readonly'); x.removeAttribute('tabindex'); } else { x.setAttribute('readonly', ''); x.setAttribute('tabindex', '-1'); } });
     d.querySelector('.edfoot').hidden = !on; d.querySelector('.edbar').hidden = on; editingSecs = $('view').querySelectorAll('.acc.editing').length; };
   const rowDirty = row => { const t = row.querySelector('[data-l=ar]'); if (t) { const k = t.dataset.k, cur = tv(k); return t.value !== cur.ar || row.querySelector('[data-l=en]').value !== cur.en; }
-    const n = row.querySelector('[data-num]'); if (n) return n.value.trim() !== String(nv({ k: n.dataset.num, v: n.dataset.def })); const st = row.querySelector('[data-set]'); return st ? st.value.trim() !== String(DB.settings[st.dataset.set] ?? '') : false; };
+    const n = row.querySelector('[data-num]'); if (n) return n.value.trim() !== String(nv({ k: n.dataset.num, v: n.dataset.def })); const st = row.querySelector('[data-set]'); return st ? st.value.trim() !== String(extraValue('s', st.dataset.set, '')) : false; };
   const startEdit = i => { const d = secEl(i); d.open = true; setEdit(d, true); const f = d.querySelector('textarea,input[data-num],input[data-set]'); f && f.focus(); };
   const rerender = i => { const d = secEl(i), open = d.open; d.outerHTML = secHTML(T.sections[i], i); secEl(i).open = open; editingSecs = $('view').querySelectorAll('.acc.editing').length; };
-  const saveSec = i => { const d = secEl(i); let bad = '';
+  const saveSec = async i => { const d = secEl(i), drafts = {}, valueDrafts = {}; let bad = '';
+    if ([...d.querySelectorAll('.fr')].some(row => { const t = row.querySelector('[data-l=ar]'), n = row.querySelector('[data-num]'), s = row.querySelector('[data-set]'); return t && DB.pageTextConflicts?.[t.dataset.k] || n && DB.pageValueConflicts?.['n:' + n.dataset.num] || s && DB.pageValueConflicts?.['s:' + s.dataset.set]; }) && !confirm(tr('تغيّرت القيمة على الخادم. هل تريد استبدالها بالمسودة المحلية؟'))) return;
+    if (online() && !can('settings') && [...d.querySelectorAll('.fr')].some(row => { const s = row.querySelector('[data-set]'); return s && (s.value.trim() !== String(DB.settings[s.dataset.set] ?? '') || DB.pageValueDrafts?.['s:' + s.dataset.set]); })) return toast('ليست لديك صلاحية حفظ الإعدادات');
+    const previous = { texts: { ...DB.texts }, nums: { ...DB.nums }, settings: { ...DB.settings }, textDrafts: { ...DB.pageTextDrafts }, textBases: { ...DB.pageTextBases }, valueDrafts: { ...DB.pageValueDrafts } };
+    const rememberValue = (type, key, value, snapshot) => { const id = type + ':' + key; DB.pageValueDrafts ||= {}; const old = DB.pageValueDrafts[id]; DB.pageValueDrafts[id] = { value, baseKnown: old ? old.baseKnown : !!snapshot, base: old ? old.base : (snapshot?.[key] ?? null) }; valueDrafts[id] = JSON.stringify(DB.pageValueDrafts[id]); };
     d.querySelectorAll('.fr').forEach(row => {
       const t = row.querySelector('[data-l=ar]');
-      if (t) { const k = t.dataset.k, a = t.value, b = row.querySelector('[data-l=en]').value; if (a === k && b === en(k)) delete DB.texts[k]; else DB.texts[k] = { ar: a, en: b }; return; }
-      const n = row.querySelector('[data-num]'); if (n) { const k = n.dataset.num, v = n.value.trim(); if (v === n.dataset.def || v === '') delete DB.nums[k]; else DB.nums[k] = v; return; }
-      const st = row.querySelector('[data-set]'); if (st) { const k = st.dataset.set, v = st.value.trim(); if (/^(facebook|linkedin|instagram)$/.test(k) && v && !/^https:\/\/\S+$/.test(v)) { bad = 'الرابط يجب أن يبدأ بـ https://'; return; } DB.settings[k] = v; }
+      if (t) { const k = t.dataset.k, a = t.value, b = row.querySelector('[data-l=en]').value, had = !!DB.texts[k] || hasTextDraft(k); if (a === k && b === en(k)) delete DB.texts[k]; else DB.texts[k] = { ar: a, en: b }; if (had || DB.texts[k]) { DB.pageTextDrafts ||= {}; DB.pageTextBases ||= {}; if (!Object.prototype.hasOwnProperty.call(DB.pageTextBases, k) && DB.serverTextSnapshot) DB.pageTextBases[k] = DB.serverTextSnapshot[k] ?? null; DB.pageTextDrafts[k] = DB.texts[k] ? { ...DB.texts[k] } : null; drafts[k] = JSON.stringify(DB.pageTextDrafts[k]); } return; }
+      const n = row.querySelector('[data-num]'); if (n) { const k = n.dataset.num, v = n.value.trim(), value = v === n.dataset.def || v === '' ? null : v; if (value !== (DB.nums[k] ?? null) || DB.pageValueDrafts?.['n:' + k]) rememberValue('n', k, value, DB.serverNumSnapshot); if (value === null) delete DB.nums[k]; else DB.nums[k] = value; return; }
+      const st = row.querySelector('[data-set]'); if (st) { const k = st.dataset.set, v = st.value.trim(); if (/^(facebook|linkedin|instagram)$/.test(k) && v && !/^https:\/\/\S+$/.test(v)) { bad = 'الرابط يجب أن يبدأ بـ https://'; return; } if (v !== (DB.settings[k] ?? '') || DB.pageValueDrafts?.['s:' + k]) rememberValue('s', k, v, DB.serverSettingsSnapshot); DB.settings[k] = v; }
     });
-    if (bad) return toast(bad);
-    save(); rerender(i); toast('تم الحفظ بنجاح'); };
+    if (bad) { DB.texts = previous.texts; DB.nums = previous.nums; DB.settings = previous.settings; DB.pageTextDrafts = previous.textDrafts; DB.pageTextBases = previous.textBases; DB.pageValueDrafts = previous.valueDrafts; return toast(bad); }
+    clearTimeout(st); save(false);
+    const attempted = ready();
+    if (attempted && await pushContent()) { for (const [k, value] of Object.entries(drafts)) if (hasTextDraft(k) && JSON.stringify(DB.pageTextDrafts[k]) === value) { delete DB.pageTextDrafts[k]; delete DB.pageTextBases[k]; delete DB.pageTextConflicts[k]; } for (const [k, value] of Object.entries(valueDrafts)) if (JSON.stringify(DB.pageValueDrafts[k]) === value) { delete DB.pageValueDrafts[k]; delete DB.pageValueConflicts[k]; } save(false); if (cur === 'page:' + id && secEl(i)) rerender(i); toast('تم الحفظ بنجاح'); }
+    else { DB.texts = previous.texts; DB.nums = previous.nums; DB.settings = previous.settings; save(false); if (typeof memOnly !== 'undefined' && memOnly) { toast('تعذّر النشر والحفظ الدائم للمسودة في المتصفح. اترك النموذج مفتوحًا وأعد المحاولة.'); if (!attempted && typeof showSignIn === 'function') setTimeout(showSignIn, 0); } else if (!attempted) reportNotReady(true); } };
   $('view').oninput = e => { const row = e.target.closest('.fr'); if (row) row.classList.toggle('dirty', rowDirty(row)); };
   $('view').onclick = e => {
     const ed = e.target.closest('[data-edit]'); if (ed) { e.preventDefault(); e.stopPropagation(); return startEdit(+ed.dataset.edit); }
@@ -567,7 +681,7 @@ const COLS = {
   orders: { title: 'الطلبات', sub: 'طلبات سلة الموقع وطلبات واتساب، وحالة كل طلب.', one: 'طلب', remote: 'orders',
     fields: [{ k: 'date', l: 'التاريخ', t: 'date', def: today }, { k: 'customer', l: 'اسم العميل', req: 1 }, { k: 'phone', l: 'رقم الهاتف', dir: 'ltr' }, { k: 'status', l: 'الحالة', t: 'select', o: OST, def: () => 'new' }, { k: 'items', l: 'العناصر المطلوبة', t: 'area', full: 1, ph: 'عنصر في كل سطر، مثل: رزقة × 1', get: r => itemsTxt(r.items), set: v => parseItems(v) }, { k: 'notes', l: 'ملاحظات', t: 'area', full: 1 }],
     cols: [['date', 'التاريخ', r => esc(r.date) + (r.number ? `<br><small style="color:var(--mute)">#${esc(r.number)}</small>` : '')], ['customer', 'العميل', r => `<b>${esc(r.customer)}</b>${r.sample ? '<span class="tag">تجريبي</span>' : ''}<br><small style="color:var(--mute)" dir="ltr">${esc(r.phone)}</small>`], ['items', 'العناصر', r => `<div class="clip">${esc(itemsTxt(r.items).split('\n').join('، '))}</div>`], ['source', 'المصدر', r => esc(r.source === 'site' ? 'سلة الموقع' : 'يدوي')], ['status', 'الحالة', r => chip(r.status, OST)]], filter: { k: 'status', o: OST }, sort: (a, b) => (b.created_at || b.date || '').localeCompare(a.created_at || a.date || '') },
-  applications: { title: 'طلبات التوظيف', sub: 'طلبات الانضمام إلى أقسام ساينترا. تُحفظ في هذا المتصفح.', one: 'طلب توظيف',
+  applications: { title: 'طلبات التوظيف', sub: 'طلبات الانضمام إلى أقسام ساينترا.', one: 'طلب توظيف', remote: 'applications',
     fields: [{ k: 'date', l: 'التاريخ', t: 'date', def: today }, { k: 'name', l: 'الاسم', req: 1 }, { k: 'phone', l: 'رقم الهاتف', dir: 'ltr' }, { k: 'dept', l: 'القسم', t: 'select', o: () => Object.fromEntries(DB.departments.map(d => [d.ar, d.ar])) }, { k: 'status', l: 'الحالة', t: 'select', o: AST, def: () => 'new' }, { k: 'notes', l: 'نبذة وملاحظات', t: 'area', full: 1 }],
     cols: [['date', 'التاريخ', r => esc(r.date)], ['name', 'الاسم', r => `<b>${esc(r.name)}</b>${r.sample ? '<span class="tag">تجريبي</span>' : ''}<br><small style="color:var(--mute)" dir="ltr">${esc(r.phone)}</small>`], ['dept', 'القسم', r => esc(r.dept)], ['status', 'الحالة', r => chip(r.status, AST)]], filter: { k: 'status', o: AST }, sort: (a, b) => (b.date || '').localeCompare(a.date || '') }
 };
@@ -610,21 +724,27 @@ function edit(k, id) {
     if (k === 'projects') { const bad = ['d_web', 'd_play', 'd_appstore', 'd_apk'].find(x => obj[x] && !/^https:\/\/\S+$/.test(obj[x])); if (bad) { toast('الرابط يجب أن يبدأ بـ https://'); return; }
       if (obj.d_year && !/^(19|20)\d{2}$/.test(obj.d_year)) { toast('السنة أربعة أرقام، مثل 2026'); return; } obj.details = packDetails(obj); }
     if (k === 'orders' && !r) obj.source = 'manual';
-    if (online() && C.remote) {
+    if (r && r.sample) { Object.assign(r, obj); save(false); toast('حُفظت البيانات التجريبية محليًا'); go(k); return; }
+    if (!ready()) { reportNotReady(); dlg.returnValue = ''; dlg.showModal(); return; }
+    if (C.remote) {
       try { const path = k === 'orders' ? '/api/admin/orders' : '/api/admin/' + C.remote; const body = k === 'orders' ? { ...obj, customer: obj.customer, created_at: obj.date ? obj.date + 'T12:00:00Z' : undefined } : obj;
-        const res = r ? await api(k === 'orders' ? 'PATCH' : 'PUT', path + '/' + encodeURIComponent(r.id), body) : await api('POST', path, body);
+        if (r && !r.updated_at) throw new Error('حدّث البيانات من الخادم قبل تعديلها');
+        const res = r ? await api(k === 'orders' ? 'PATCH' : 'PUT', path + '/' + encodeURIComponent(r.id), body, { 'If-Match': r.updated_at }) : await api('POST', path, body);
         const saved = k === 'orders' ? mapOrder(res.item) : res.item; if (r) DB[k] = DB[k].map(x => x.id === r.id ? saved : x); else DB[k].push(saved);
-      } catch (e) { toast('لم يُحفظ: ' + e.message); return; }
-    } else { if (r) Object.assign(r, obj); else DB[k].push(obj); }
-    save(!C.remote); toast('تم الحفظ بنجاح'); go(k); };
+      } catch (e) { toast('لم يُحفظ: ' + e.message); dlg.returnValue = ''; dlg.showModal(); return; }
+    } else { const previous = DB[k]; DB[k] = r ? DB[k].map(x => x.id === r.id ? obj : x) : [...DB[k], obj]; if (!(await pushContent())) { DB[k] = previous; dlg.returnValue = ''; dlg.showModal(); return; } }
+    save(false); toast('تم الحفظ بنجاح'); go(k); };
 }
 document.addEventListener('click', async e => {
   const a = e.target.closest('[data-add]'); if (a) return edit(a.dataset.add);
   const ed = e.target.closest('[data-ed]'); if (ed) { const i = ed.dataset.ed.indexOf(':'); return edit(ed.dataset.ed.slice(0, i), ed.dataset.ed.slice(i + 1)); }
   const d = e.target.closest('[data-del]'); if (d) { const i = d.dataset.del.indexOf(':'), k = d.dataset.del.slice(0, i), id = d.dataset.del.slice(i + 1), r = DB[k].find(x => x.id === id), C = COLS[k];
     if (!confirm(`حذف «${r.name || r.ar || r.customer || r.q || ''}»؟`)) return;
-    if (online() && C.remote) { try { await api('DELETE', '/api/admin/' + C.remote + '/' + encodeURIComponent(id)); } catch (er) { toast('لم يُحذف: ' + er.message); return; } }
-    DB[k] = DB[k].filter(x => x.id !== id); save(!C.remote); toast('تم الحذف'); go(k); }
+    if (r.sample) { DB[k] = DB[k].filter(x => x.id !== id); save(false); toast('حُذفت البيانات التجريبية محليًا'); go(k); return; }
+    if (!ready()) { reportNotReady(); return; }
+    if (C.remote) { try { if (!r.updated_at) throw new Error('حدّث البيانات من الخادم قبل حذفها'); await api('DELETE', '/api/admin/' + C.remote + '/' + encodeURIComponent(id), undefined, { 'If-Match': r.updated_at }); } catch (er) { toast('لم يُحذف: ' + er.message); return; } DB[k] = DB[k].filter(x => x.id !== id); }
+    else { const previous = DB[k]; DB[k] = DB[k].filter(x => x.id !== id); if (!(await pushContent())) { DB[k] = previous; return; } }
+    save(false); toast('تم الحذف'); go(k); }
 });
 
 /* خارطة المشاريع: اسحب المشروع بين المراحل */
@@ -636,7 +756,7 @@ function roadmap() {
   $('view').querySelectorAll('.it').forEach(el => { el.ondragstart = e => { drag = el.dataset.id; e.dataTransfer.setData('text/plain', drag); }; el.ondblclick = () => edit('projects', el.dataset.id); });
   $('view').querySelectorAll('.lane').forEach(l => { l.ondragover = e => { e.preventDefault(); l.classList.add('over'); }; l.ondragleave = () => l.classList.remove('over');
     l.ondrop = async e => { e.preventDefault(); const id = drag || e.dataTransfer.getData('text/plain'); const p = DB.projects.find(x => x.id === id);
-      if (p && p.status !== l.dataset.lane) { const was = p.status; p.status = l.dataset.lane; if (online()) { try { await api('PUT', '/api/admin/projects/' + encodeURIComponent(p.id), p); } catch (er) { p.status = was; toast('لم يُحفظ: ' + er.message); roadmap(); return; } } save(false); toast('«' + p.name + '» صار ' + STATUS[p.status]); } roadmap(); }; });
+      if (p && p.status !== l.dataset.lane) { const was = p.status; if (!ready()) { reportNotReady(); roadmap(); return; } p.status = l.dataset.lane; try { if (!p.updated_at) throw new Error('حدّث البيانات من الخادم قبل تعديلها'); const result = await api('PUT', '/api/admin/projects/' + encodeURIComponent(p.id), p, { 'If-Match': p.updated_at }); Object.assign(p, result.item); } catch (er) { p.status = was; toast('لم يُحفظ: ' + er.message); roadmap(); return; } save(false); toast('«' + p.name + '» صار ' + STATUS[p.status]); } roadmap(); }; });
 }
 
 
@@ -653,20 +773,25 @@ function lockForm(f) {
   f.addEventListener('submit', () => setTimeout(() => { if (!f.dataset.keep) set(false); delete f.dataset.keep; }, 0));
   set(false);
 }
+function settingsPatch(values, shown, base, current) {
+  const changes = {}, conflicts = [];
+  for (const [key, value] of Object.entries(values)) if (value !== String(shown[key] ?? '').trim()) { changes[key] = value; if (String(base[key] ?? '') !== String(current[key] ?? '')) conflicts.push(key); }
+  return { changes, conflicts };
+}
 /* ===== الإعدادات والتصدير ===== */
 function settings() {
   head('الإعدادات والتصدير', 'بيانات التواصل، والربط بالخادم، وتصدير ملف المحتوى للموقع.');
-  const s = DB.settings;
+  const s = DB.settings, formBase = { ...s }, formShown = { ...s, mailFromName: s.mailFromName || s.company || 'ساينترا' };
   const F = [['company', 'اسم الشركة'], ['whatsapp', 'رقم واتساب لاستقبال الطلبات'], ['phone', 'رقم الهاتف في التذييل'], ['email', 'البريد الإلكتروني في التذييل'], ['hours', 'أوقات العمل'], ['priceLabel', 'نص السعر عند عدم تحديده']];
   const SOC = [['siteUrl', 'رابط الموقع (لزر «عرض الموقع»)'], ['facebook', 'رابط فيسبوك'], ['linkedin', 'رابط لينكد إن'], ['instagram', 'رابط إنستغرام']];
   const sample = s.phone === '+963 900 000 000' || s.email === 'hello@saintra.example';
   $('view').innerHTML = `<div class="set">${memOnly ? '<div class="note warn">المتصفح هنا لا يسمح بالحفظ الدائم، فالتعديلات تبقى حتى تغلق الصفحة. صدّر البيانات لتحتفظ بها.</div>' : ''}
   <div class="card"><h3>ربط الموقع<small>آخر تعديل: ${new Date(DB.updated).toLocaleString(LOC())}</small></h3>
     <p style="color:var(--mute);margin:0">${online() ? 'اللوحة مربوطة بخادم ساينترا: كل حفظ يُكتب في قاعدة بيانات الخادم، والموقع يقرأ منه عبر الـ API فورًا.' : liveOn() ? 'اللوحة والموقع يقرآن من قاعدة بيانات واحدة: كل حفظ يظهر في الموقع فورًا، بلا ملفات ولا تصدير.' : 'عند ربط اللوحة بخادم ساينترا (من الأسفل) يُحفظ كل تعديل في قاعدة بيانات الخادم، ويقرأ الموقع منه عبر الـ API فورًا، بلا ملفات ولا تصدير. قبل الربط تُحفظ التعديلات في هذا المتصفح فقط.'}</p></div>
-  <div class="card"><h3>الربط بالخادم<small>${online() ? 'متصلة' : 'غير متصلة'}</small></h3>
-    <p style="color:var(--mute);margin:0 0 12px">اختياري. عند الربط تُحفظ التعديلات في قاعدة بيانات الخادم، وتصل طلبات سلة الموقع إلى قسم «الطلبات» مباشرة. بدونه تعمل اللوحة في هذا المتصفح فقط.</p>
+  <div class="card"><h3>حساب الخادم<small>${online() ? 'متصلة' : 'غير متصلة'}</small></h3>
+    <p style="color:var(--mute);margin:0 0 12px">${backendDiscovered ? 'تتعرف اللوحة على خادم الموقع تلقائيًا. سجّل الدخول لحفظ التعديلات في قاعدة البيانات.' : 'تعذّر تحديد خادم الموقع تلقائيًا. تحقّق من تشغيل الخادم وإعداد الموقع.'}</p>
     ${online() ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span class="mono">${esc(API.url)}</span><button class="btn" id="sync">مزامنة الآن</button><button class="btn bad" id="out">تسجيل الخروج</button></div>`
-    : `<form class="form" id="logF"><label class="full">رابط الخادم<input name="url" dir="ltr" placeholder="http://localhost:8787" value="${esc(API.url)}" required></label><label>اسم المستخدم<input name="u" dir="ltr" autocomplete="username" required></label><label>كلمة المرور<input name="p" type="password" dir="ltr" autocomplete="current-password" required></label><div class="full"><button class="btn pri" type="submit">تسجيل الدخول</button></div></form>`}</div>
+    : `<form class="form" id="logF">${backendDiscovered ? `<input type="hidden" name="url" value="${esc(API.url)}">` : `<label class="full">رابط الخادم<input name="url" dir="ltr" placeholder="http://localhost:8787" value="${esc(API.url)}" required></label>`}<label>اسم المستخدم<input name="u" dir="ltr" autocomplete="username" required></label><label>كلمة المرور<input name="p" type="password" dir="ltr" autocomplete="current-password" required></label><div class="full"><button class="btn pri" type="submit">تسجيل الدخول</button></div></form>`}</div>
   <div class="card"><h3>بيانات عامة والتذييل</h3>${sample ? '<div class="note warn">رقم الهاتف والبريد في التذييل قيم تجريبية. ضع رقم الشركة وبريدها الحقيقيين قبل النشر.</div>' : ''}<form class="form" id="setF">${F.map(([k, l]) => `<label>${l}<input name="${k}" ${['whatsapp', 'phone', 'email'].includes(k) ? 'dir="ltr"' : ''} value="${esc(s[k] ?? '')}"></label>`).join('')}
     ${SOC.map(([k, l]) => `<label>${l}<input name="${k}" dir="ltr" placeholder="https://…" value="${esc(s[k] ?? '')}"></label>`).join('')}
     <p class="full" style="margin:-4px 0 0;color:var(--mute);font-size:13px">أيقونة الشبكة تعمل في الموقع عندما تضع رابطها كاملًا يبدأ بـ https://، وتبقى باهتة حتى ذلك الحين.</p>
@@ -682,9 +807,13 @@ function settings() {
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="exp">تصدير نسخة احتياطية</button><button class="btn" id="imp">استيراد نسخة احتياطية</button><button class="btn" id="expJs">تصدير ملف المحتوى</button></div></div>
   <div class="card"><h3>بيانات تجريبية</h3><p style="color:var(--mute);margin:0 0 12px">طلبات ومحادثات وطلبات توظيف تجريبية لتجرّب اللوحة، وكل عنصر منها يحمل علامة «تجريبي».${online() ? ' تُضاف محليًا ولا تُرسل إلى الخادم.' : ''}</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="addS">إضافة بيانات تجريبية</button><button class="btn" id="delS">حذف البيانات التجريبية</button><button class="btn bad" id="reset">إعادة كل النصوص للأصل</button></div></div></div>`;
-  if ($('mailF')) $('mailF').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target), m = String(fd.get('mailFrom') || '').trim();
-    if (m && !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(m)) { e.target.dataset.keep = '1'; return toast('بريد المرسل غير صالح'); }
-    s.mailFrom = m; s.mailFromName = String(fd.get('mailFromName') || '').trim(); save(); toast('تم الحفظ بنجاح'); };
+  if ($('mailF')) $('mailF').onsubmit = async e => { e.preventDefault(); e.target.dataset.keep = '1'; const fd = new FormData(e.target), m = String(fd.get('mailFrom') || '').trim();
+    if (m && !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(m)) return toast('بريد المرسل غير صالح');
+    if (!ready()) return reportNotReady();
+    const previous = DB.settings, patch = settingsPatch({ mailFrom: m, mailFromName: String(fd.get('mailFromName') || '').trim() }, formShown, formBase, previous);
+    if (patch.conflicts.length && !confirm(tr('تغيّرت الإعدادات على الخادم. هل تريد استبدال القيم التي عدّلتها؟'))) return;
+    DB.settings = { ...previous, ...patch.changes };
+    if (!(await pushContent())) { DB.settings = previous; return; } save(false); toast('تم الحفظ بنجاح'); settings(); };
   if ($('pwF')) $('pwF').onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target); try { await api('POST', '/api/auth/password', { current: fd.get('current'), next: fd.get('next') }); e.target.reset(); toast('تغيّرت كلمة المرور'); } catch (er) { toast(er.message); } };
   $('expJs').onclick = () => download('content.js', '/* ملف محتوى موقع ساينترا — صدّرته لوحة التحكم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(), null, 1) + ';\n', 'text/javascript');
   $('exp').onclick = () => download('saintra-dashboard-' + today() + '.json', JSON.stringify(DB, null, 2), 'application/json');
@@ -693,21 +822,36 @@ function settings() {
     try { await login(fd.get('url'), fd.get('u'), fd.get('p')); toast('اتصلت اللوحة بالخادم'); settings(); } catch (er) { setConn('err'); toast('تعذّر الدخول: ' + er.message); b.disabled = false; b.textContent = 'تسجيل الدخول'; } };
   if ($('sync')) $('sync').onclick = async () => { try { await pull(); toast('تمت المزامنة'); settings(); } catch (er) { setConn('err'); toast(er.message); } };
   if ($('out')) $('out').onclick = () => { logout(); settings(); };
-  $('setF').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); for (const [k, v] of fd.entries()) s[k] = v.toString().trim(); save(); setSite(); toast('تم الحفظ بنجاح'); };
+  $('setF').onsubmit = async e => { e.preventDefault(); e.target.dataset.keep = '1'; if (!ready()) return reportNotReady(); const fd = new FormData(e.target), previous = DB.settings, values = {}; for (const [k, v] of fd.entries()) values[k] = v.toString().trim(); const patch = settingsPatch(values, formShown, formBase, previous); if (patch.conflicts.length && !confirm(tr('تغيّرت الإعدادات على الخادم. هل تريد استبدال القيم التي عدّلتها؟'))) return; DB.settings = { ...previous, ...patch.changes }; if (!(await pushContent())) { DB.settings = previous; return; } save(false); setSite(); toast('تم الحفظ بنجاح'); settings(); };
   lockForm($('setF')); lockForm($('mailF'));
   $('addS').onclick = () => { const d = n => { const x = new Date(); x.setDate(x.getDate() - n); return x.toISOString().slice(0, 10); }; const pn = DB.projects.map(p => p.name), sv = DB.services.map(s => s.name);
     [[0, 'new', [pn[4], sv[0]]], [1, 'progress', [pn[5]]], [2, 'new', [pn[3]]], [4, 'done', [sv[1], pn[0]]], [6, 'progress', [pn[1]]], [9, 'cancel', [sv[3]]]].forEach(([n, st], i, arr) => DB.orders.push({ id: uid(), sample: 1, date: d(n), customer: 'عميل تجريبي ' + (i + 1), phone: '', status: st, source: 'manual', items: arr[i][2].filter(Boolean).map(x => ({ name: x, kind: '', qty: 1 })), notes: 'بيانات تجريبية' }));
     [[0, 'new'], [3, 'progress'], [8, 'rej']].forEach(([n, st], i) => DB.applications.push({ id: uid(), sample: 1, date: d(n), name: 'متقدّم تجريبي ' + (i + 1), phone: '', dept: (DB.departments[i] || {}).ar || '', status: st, notes: 'بيانات تجريبية' }));
     addSampleThreads(); save(false); toast('أُضيفت بيانات تجريبية'); settings(); };
   $('delS').onclick = () => { DB.orders = DB.orders.filter(x => !x.sample); DB.applications = DB.applications.filter(x => !x.sample); DB.threads = (DB.threads || []).filter(x => !x.sample); save(false); toast('حُذفت البيانات التجريبية'); settings(); };
-  $('reset').onclick = () => { if (confirm('ستعود كل نصوص الصفحات والأرقام إلى نصوص الموقع الأصلية. الطلبات تبقى كما هي. متأكد؟')) { DB.texts = {}; DB.nums = {}; save(); toast('عادت النصوص للأصل'); settings(); } };
+  $('reset').onclick = async () => { if (confirm('ستعود كل نصوص الصفحات والأرقام إلى نصوص الموقع الأصلية. الطلبات تبقى كما هي. متأكد؟')) { if (!ready()) return reportNotReady(); const texts = DB.texts, nums = DB.nums; DB.texts = {}; DB.nums = {}; if (!(await pushContent())) { DB.texts = texts; DB.nums = nums; return; } DB.pageTextDrafts = {}; DB.pageTextBases = {}; DB.pageTextConflicts = {}; for (const key of Object.keys(DB.pageValueDrafts || {})) if (key.startsWith('n:')) { delete DB.pageValueDrafts[key]; delete DB.pageValueConflicts[key]; } save(false); toast('عادت النصوص للأصل'); settings(); } };
 }
-$('fileIn').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d || d.version !== 2 || !Array.isArray(d.projects) && !Array.isArray(d.products)) throw 0; normalizeProjects(d); if (!confirm('سيستبدل الاستيراد كل البيانات الحالية. متابعة؟')) return; DB = d; save(); toast('تم الاستيراد'); go('overview'); } catch (er) { toast('الملف غير صالح'); } e.target.value = ''; };
+$('fileIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!d || d.version !== 2 || (!Array.isArray(d.projects) && !Array.isArray(d.products))) throw new Error(tr('الملف غير صالح'));
+    if (!ready() || !isSuper()) throw new Error(isEn() ? 'Sign in as super admin and sync before restoring.' : 'سجّل الدخول كسوبر أدمن وزامن البيانات قبل الاستعادة.');
+    const warning = isEn() ? 'Replace the server’s projects, services, orders, applications and page content with this backup? Records missing from the backup will be removed. Users, messages, files and local drafts are not restored. A verified server database backup is required.' : 'استبدال مشاريع الخادم وخدماته وطلباته وطلبات التوظيف ومحتوى الصفحات بهذه النسخة؟ ستُحذف السجلات غير الموجودة في النسخة. لا تُستعاد حسابات المستخدمين والرسائل والملفات والمسودات المحلية. يلزم إنشاء نسخة احتياطية متحقَّق منها على الخادم.';
+    if (!confirm(warning)) return;
+    const expected = { content: contentRevision };
+    for (const k of ['projects', 'services', 'orders', 'applications']) expected[k] = DB[k].filter(x => !x.sample).map(x => [String(x.id), x.updated_at]).sort((a, b) => a[0].localeCompare(b[0]));
+    await api('POST', '/api/admin/restore', { confirm: 'REPLACE_SUPPORTED_RECORDS', expected, backup: d });
+    try { await pull(); toast(isEn() ? 'Restore confirmed by the server.' : 'أكد الخادم استعادة النسخة.'); go('overview'); }
+    catch (err) { setConn('err'); toast((isEn() ? 'Restore succeeded, but refresh failed: ' : 'نجحت الاستعادة وتعذّرت إعادة المزامنة: ') + err.message); }
+  } catch (err) { toast((isEn() ? 'Restore failed: ' : 'فشلت الاستعادة: ') + (err.message || err)); }
+  finally { e.target.value = ''; }
+};
 
 /* ===== الصلاحيات: السوبر أدمن يرى كل شيء، والمشرف يرى ما أعطاه إياه ===== */
 const can = p => !online() || !API.user || API.user.role === 'super' || (p === 'super' ? false : (API.user.perms || []).includes(p) || (p === 'projects' && (API.user.perms || []).includes('products')));
 const isSuper = () => online() && API.user && API.user.role === 'super';
-const VIEW_PERM = v => v === 'messages' ? 'messages' : v === 'orders' ? 'orders' : v === 'projects' || v === 'roadmap' ? 'projects' : v === 'users' ? 'super' : v.startsWith('page:') || ['services', 'departments', 'faq'].includes(v) ? 'content' : '';
+const VIEW_PERM = v => v === 'messages' ? 'messages' : v === 'orders' ? 'orders' : v === 'applications' ? 'applications' : v === 'projects' || v === 'roadmap' ? 'projects' : v === 'users' ? 'super' : v.startsWith('page:') || ['services', 'departments', 'faq'].includes(v) ? 'content' : '';
 
 /* ===== الرسائل: كل عميل محادثة، وأول رسالة فيها بيانات النموذج ===== */
 const MSG = { filter: 'all', q: '', cur: null, threads: [], counts: { all: 0, unread: 0, starred: 0 }, mail: { ready: false, from: '' }, msgs: [], reply: null, file: null, timer: null, busy: false };
@@ -770,7 +914,7 @@ async function loadMsgs(id, peek) {
 async function patchThread(id, ch) {
   if (liveOn()) { await LIVE.doc('threads/' + id).update(ch); await loadThreads(); return; }
   if (online()) { const d = await api('PATCH', '/api/admin/threads/' + encodeURIComponent(id), ch); const i = MSG.threads.findIndex(t => t.id === id); if (i > -1) MSG.threads[i] = d.thread; await loadThreads(); }
-  else { const t = DB.threads.find(x => x.id === id); Object.assign(t, ch); save(false); await loadThreads(); }
+  else { const t = DB.threads.find(x => x.id === id); if (!t || !t.sample) { reportNotReady(); throw new Error('سجّل الدخول إلى خادم الموقع قبل تعديل المحادثة'); } Object.assign(t, ch); save(false); await loadThreads(); }
 }
 
 function messages() {
@@ -911,6 +1055,7 @@ async function sendReply() {
       MSG.msgs.push(d.message); await loadThreads();
       toast(d.message.mail_status === 'sent' ? 'أُرسل الرد إلى بريد العميل' : d.message.mail_status === 'failed' ? 'حُفظ الرد، وتعذّر إرساله بالبريد' : 'حُفظ الرد. لن يصل إلى العميل قبل ربط بريد الشركة');
     } else {
+      if (!t || !t.sample) { reportNotReady(); throw new Error('سجّل الدخول إلى خادم الموقع قبل إرسال الرد'); }
       const file = f ? { name: f.name, mime: f.type || 'application/octet-stream', size: f.size, data: await readData(f) } : null;
       const th = DB.threads.find(x => x.id === t.id), now = new Date().toISOString();
       th.messages.push({ id: uid(), sender: 'team', author: DB.settings.company || 'ساينترا', body: text, reply_to: MSG.reply ? MSG.reply.id : '', file, mail_status: 'demo', created_at: now });
@@ -942,7 +1087,7 @@ function addSampleThreads() {
 }
 
 /* ===== المشرفون والصلاحيات (السوبر أدمن فقط، ويحتاج الخادم) ===== */
-const PERMS_L = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', settings: 'الإعدادات' };
+const PERMS_L = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', applications: 'طلبات التوظيف', settings: 'الإعدادات' };
 let USERS = [];
 async function users() {
   head('المشرفون والصلاحيات', 'السوبر أدمن ينشئ حسابات المشرفين ويحدد ما يراه كل واحد منهم.', isSuper() ? `<button class="btn pri" id="uAdd">${plus}إضافة مشرف</button>` : '');
@@ -1027,7 +1172,7 @@ document.addEventListener('click', e => { const x = e.target.closest('[data-logo
 /* ===== الحفظ الحي داخل Claude: اللوحة والموقع يقرآن من قاعدة بيانات واحدة (قاعدة بيانات الموقع) =====
    كل حفظ في اللوحة يكتب المحتوى فورًا، والموقع المفتوح يتحدث وحده. عند ربط اللوحة بخادم ساينترا يحل الخادم محل هذا كله. */
 let LIVE = null, liveT = null;
-const liveOn = () => !!LIVE && !online();
+const liveOn = () => !!LIVE && !online() && !backendDiscovered;
 function liveSave() {
   if (!liveOn()) return;
   clearTimeout(liveT);
@@ -1041,13 +1186,13 @@ function liveSave() {
   }, 450);
 }
 async function liveStart() {
-  if (online() || !window.claude || !window.claude.use) return;
+  if (backendDiscovered || online() || !window.claude || !window.claude.use) return;
   const db = await Promise.race([window.claude.use('db'), new Promise(r => setTimeout(() => r(null), 12000))]).catch(() => null);
-  if (!db || online()) return;
+  if (!db || backendDiscovered || online()) return;
   LIVE = db; setConn('live');
   try {
     const snap = await db.doc('dash/state').get();
-    if (snap && snap.exists) { const d = snap.data(); if (d && d.version === 2 && (Array.isArray(d.projects) || Array.isArray(d.products))) { const th = DB.threads || []; DB = normalizeProjects({ ...JSON.parse(JSON.stringify(d)), threads: th }); DB.settings = { ...fresh().settings, ...DB.settings }; try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} } }
+    if (snap && snap.exists) { const d = snap.data(); if (d && d.version === 2 && (Array.isArray(d.projects) || Array.isArray(d.products))) { const th = DB.threads || [], drafts = DB.pageTextDrafts || {}; DB = normalizeProjects({ ...JSON.parse(JSON.stringify(d)), threads: th }); DB.pageTextDrafts = { ...(DB.pageTextDrafts || {}), ...drafts }; DB.settings = { ...fresh().settings, ...DB.settings }; try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} } }
     else liveSave(); // أول مرة: ترفع اللوحة بياناتها
   } catch (e) {}
   // الرسائل تصل حية من نموذج الموقع
@@ -1057,6 +1202,34 @@ async function liveStart() {
 
 /* ===== لغة اللوحة: عربي وإنجليزي (RTL/LTR) ===== */
 const UI_EN = {"الوصف المختصر (يظهر في الكارد، وأكثر من 3 أسطر تظهر نقاط)": "Short description (shown on the card; past 3 lines it ends with …)", "صفحة تفاصيل المشروع": "Project details page", "الوصف الكامل (يظهر في صفحة التفاصيل)": "Full description (shown on the details page)", "سنة الإطلاق": "Launch year", "مثل: 2026": "e.g. 2026", "التقنيات المستخدمة": "Technologies used", "معرض صور المشروع (حتى 12 صورة)": "Project gallery (up to 12 images)", "روابط المشروع (كل زر يظهر في الموقع فقط إذا عبّيت رابطه)": "Project links (each button shows on the site only when its link is filled)", "رابط الموقع": "Website link", "رابط Google Play": "Google Play link", "رابط App Store": "App Store link", "رابط تنزيل مباشر (APK)": "Direct download link (APK)", "إضافة صور": "Add images", "PNG أو JPG أو WebP. تصغّر اللوحة كل صورة إلى 1600 بكسل. الصورة الأولى تظهر أكبر في الموقع.": "PNG, JPG or WebP. The dashboard resizes each image to 1600 px. The first image shows larger on the site.", "حذف الصورة": "Delete image", "معرض الصور: حتى 12 صورة": "Gallery: up to 12 images", "السنة أربعة أرقام، مثل 2026": "The year has four digits, e.g. 2026", "الصورة كبيرة جدًا لوضع المعاينة": "The image is too large for preview mode", "اختر صورة PNG أو JPG أو WebP": "Choose a PNG, JPG or WebP image", "تعذّرت قراءة الصورة": "Could not read the image", "إنجليزي": "English", "الدردشات": "Chats", "وصل بالبريد": "Delivered by email", "تعذّر الإرسال": "Sending failed", "لم يُرسل بعد: بريد الشركة غير مربوط": "Not sent yet: company email not connected", "رسائل ساينترا": "Saintra messages", "اختر محادثة من القائمة لتقرأها وترد عليها. تصل هنا رسائل نموذج «ابدأ مشروعك» من الموقع.": "Choose a conversation from the list to read and reply. Messages from the site's “Start your project” form arrive here.", "ردودك تصل إلى بريد العميل من بريد الشركة": "Your replies reach the client's email from the company mailbox", "لوحة تحكم الموقع": "Website dashboard", "ساينترا": "Saintra", "نظرة عامة": "Overview", "الرسائل": "Messages", "الطلبات": "Orders", "صفحات الموقع": "Website pages", "البيانات": "Data", "قائمة المشاريع": "Projects list", "خارطة المشاريع": "Project roadmap", "قائمة الخدمات": "Services list", "قائمة الأقسام": "Departments list", "قائمة الأسئلة": "FAQ list", "طلبات التوظيف": "Job applications", "المشرفون والصلاحيات": "Admins & permissions", "الإعدادات والتصدير": "Settings", "عرض الموقع": "View website", "الشريط العلوي": "Navbar", "التذييل": "Footer", "نصوص عامة": "General texts", "تعمل محليًا في هذا المتصفح": "Working locally in this browser", "متصلة بالخادم": "Connected to the server", "تعذّر الاتصال بالخادم": "Could not reach the server", "متصلة: التعديلات تظهر بالموقع فورًا": "Connected: edits show on the site instantly", "التعديلات تظهر في الموقع فورًا بعد ربط اللوحة بخادم ساينترا من «الإعدادات».": "Edits show on the site instantly once the dashboard is connected to the Saintra server in Settings.", "كل ما تحفظه هنا يظهر في الموقع فورًا.": "Everything you save here shows on the site instantly.", "القائمة": "Menu", "ملخص محسوب مباشرة من بيانات اللوحة.": "A summary calculated live from the dashboard data.", "الطلبات المفتوحة": "Open orders", "المشاريع": "Projects", "الخدمات": "Services", "نصوص معدّلة": "Edited texts", "صدّر ملف المحتوى لتظهر في الموقع": "Saved changes show on the site", "الطلبات خلال آخر 14 يومًا": "Orders in the last 14 days", "حسب تاريخ الطلب": "By order date", "المشاريع حسب المرحلة": "Projects by stage", "أكثر العناصر طلبًا": "Most requested items", "تظهر هنا العناصر بعد وصول الطلبات.": "Items appear here once orders arrive.", "حالة الطلبات": "Order status", "لا توجد طلبات بعد.": "No orders yet.", "في اللوحة بيانات تجريبية للتجربة فقط. احذفها من الإعدادات قبل الاعتماد على الأرقام.": "The dashboard has sample data for testing only. Delete it from Settings before relying on the numbers.", "تصل طلبات سلة الموقع إلى هنا مباشرة.": "Website cart orders arrive here directly.", "اربط اللوحة بالخادم من الإعدادات لتصل طلبات السلة تلقائيًا، أو أضف الطلبات التي تصلك على واتساب يدويًا.": "Connect the dashboard to the server in Settings so cart orders arrive automatically, or add WhatsApp orders by hand.", "متاح الآن": "Live now", "قيد التجهيز": "Getting ready", "قيد التطوير": "In development", "قريبًا": "Coming soon", "لاحقًا": "Later", "جديد": "New", "قيد المعالجة": "In progress", "مكتمل": "Done", "ملغى": "Cancelled", "قيد المراجعة": "Under review", "مقبول": "Accepted", "معتذر عنه": "Declined", "كل قسم من الصفحة في كارد. افتح الكارد واضغط «تعديل» لتعدّل نصوصه، ثم «حفظ».": "Each section of the page is a card. Open it and press Edit to change its texts, then Save.", "فتح الكل": "Open all", "إغلاق الكل": "Close all", "ابحث عن نص في هذه الصفحة…": "Search for a text on this page…", "حقل": "fields", "معدّل": "Edited", "الحقول مقفلة. اضغط «تعديل» لتغييرها.": "Fields are locked. Press Edit to change them.", "تعديل": "Edit", "حفظ": "Save", "إلغاء": "Cancel", "تعديل هذا القسم": "Edit this section", "عربي": "Arabic", "الرقم": "Number", "يكتب مرة واحدة ويظهر في اللغتين": "Written once, shown in both languages", "النص تحته في الحقل التالي": "The text under it is in the next field", "رجوع للنص الأصلي": "Back to the original text", "تم الحفظ بنجاح": "Saved successfully", "أُلغيت التعديلات": "Changes cancelled", "رجع النص الأصلي. اضغط «حفظ» لاعتماده": "Original text restored. Press Save to keep it", "الرابط يجب أن يبدأ بـ https://": "The link must start with https://", "أسماء المشاريع ووصفها وحالتها تُعدَّل من «قائمة المشاريع».": "Project names, descriptions and status are edited in the Projects list.", "بطاقات الخدمات الست تُعدَّل من «قائمة الخدمات».": "The six service cards are edited in the Services list.", "الأسئلة وإجاباتها تُعدَّل من «قائمة الأسئلة».": "Questions and answers are edited in the FAQ list.", "أسماء الأقسام تُعدَّل من «قائمة الأقسام».": "Department names are edited in the Departments list.", "هذه النصوص مسودة أولى كتبناها لك. راجعها مع محامٍ قبل نشر الموقع رسميًا.": "These texts are a first draft written for you. Review them with a lawyer before the site goes live.", "المشاريع والخدمات والأقسام تُعدَّل من قوائمها في «البيانات». الأرقام حقل واحد، وكل نص حقلان: عربي وإنجليزي.": "Projects, services and departments are edited in their lists under Data. A number is one field; each text has two fields, Arabic and English.", "بيانات التواصل والشبكات في التذييل": "Contact details and social links in the footer", "رقم الهاتف": "Phone number", "البريد الإلكتروني": "Email", "أوقات العمل": "Working hours", "رابط فيسبوك": "Facebook link", "رابط لينكد إن": "LinkedIn link", "رابط إنستغرام": "Instagram link", "القائمة العلوية وشريط الإعلان": "Top menu and announcement bar", "التذييل": "Footer", "رسائل وأزرار عامة": "General messages and buttons", "سلة الطلبات والبحث": "Order cart and search", "تصنيفات المشاريع والبحث": "Project categories and search", "بطاقات التعريف فوق العقد (عند الوقوف بالماوس)": "Tooltips over the orbit nodes (on hover)", "مشاريع ساينترا كما تظهر في الموقع، بالعربي والإنجليزي.": "Saintra projects as they appear on the site, in Arabic and English.", "مشروع": "project", "خدمة": "service", "قسم": "department", "سؤال": "question", "طلب": "order", "طلب توظيف": "job application", "شعار المشروع": "Project logo", "اسم المشروع": "Project name", "النوع": "Type", "القطاع": "Sector", "الحالة": "Status", "السعر": "Price", "الوصف": "Description", "المشروع": "Project", "تطبيق جوال، منصة…": "Mobile app, platform…", "فارغ = «حسب الطلب»": "Empty = “On request”", "رفع صورة الشعار": "Upload logo image", "إزالة الشعار": "Remove logo", "حذف": "Delete", "تم الحذف": "Deleted", "كل الحالات": "All statuses", "لا نتائج تطابق البحث.": "No results match your search.", "حسب الطلب": "On request", "الخدمات التي تظهر في الصفحة الرئيسية وصفحة الخدمات.": "Services shown on the home page and the Services page.", "اسم الخدمة": "Service name", "الخدمة": "Service", "أقسام الشركة في الصفحة الرئيسية وصفحة «انضم إلينا».": "Company departments on the home page and the Join us page.", "اسم القسم بالعربي": "Department name in Arabic", "القسم": "Department", "الأسئلة وإجاباتها في صفحة الأسئلة الشائعة وأسفل الصفحات الفرعية.": "Questions and answers on the FAQ page and under the sub-pages.", "الصفحة": "Page", "المجموعة (في صفحة الأسئلة فقط)": "Group (FAQ page only)", "السؤال": "Question", "الإجابة": "Answer", "طلبات سلة الموقع وطلبات واتساب، وحالة كل طلب.": "Website cart orders and WhatsApp orders, and the status of each.", "التاريخ": "Date", "اسم العميل": "Client name", "العناصر المطلوبة": "Requested items", "العميل": "Client", "العناصر": "Items", "المصدر": "Source", "ملاحظات": "Notes", "سلة الموقع": "Website cart", "يدوي": "Manual", "تجريبي": "Sample", "تحديث": "Refresh", "حُدّثت الطلبات": "Orders refreshed", "طلبات الانضمام إلى أقسام ساينترا. تُحفظ في هذا المتصفح.": "Applications to join Saintra departments. Saved in this browser.", "الاسم": "Name", "نبذة وملاحظات": "About and notes", "اسحب أي مشروع إلى المرحلة التي وصل إليها، فتتحدث حالته في صفحة خارطة الطريق.": "Drag any project to the stage it has reached, and its status updates on the Roadmap page.", "على الجوال: افتح المشروع من «قائمة المشاريع» وغيّر حالته من هناك.": "On a phone: open the project from the Projects list and change its status there.", "بيانات التواصل، والربط بالخادم، وتصدير ملف المحتوى للموقع.": "Contact details, the server connection and backups.", "ربط الموقع": "Website connection", "آخر تعديل": "Last edit", "عند ربط اللوحة بخادم ساينترا (من الأسفل) يُحفظ كل تعديل في قاعدة بيانات الخادم، ويقرأ الموقع منه عبر الـ API فورًا، بلا ملفات ولا تصدير. قبل الربط تُحفظ التعديلات في هذا المتصفح فقط.": "Once the dashboard is connected to the Saintra server (below), every edit is saved in the server database and the site reads it through the API instantly, with no files or exports. Before that, edits are saved in this browser only.", "اللوحة مربوطة بخادم ساينترا: كل حفظ يُكتب في قاعدة بيانات الخادم، والموقع يقرأ منه عبر الـ API فورًا.": "The dashboard is connected to the Saintra server: every save goes to the server database and the site reads it through the API instantly.", "اللوحة والموقع يقرآن من قاعدة بيانات واحدة: كل حفظ يظهر في الموقع فورًا، بلا ملفات ولا تصدير.": "The dashboard and the site read one database: every save shows on the site instantly, with no files or exports.", "الربط بالخادم": "Server connection", "متصلة": "Connected", "غير متصلة": "Not connected", "اختياري. عند الربط تُحفظ التعديلات في قاعدة بيانات الخادم، وتصل طلبات سلة الموقع إلى قسم «الطلبات» مباشرة. بدونه تعمل اللوحة في هذا المتصفح فقط.": "When connected, edits are saved in the server database and cart orders arrive in Orders directly. Without it the dashboard works in this browser only.", "رابط الخادم": "Server URL", "اسم المستخدم": "Username", "كلمة المرور": "Password", "تسجيل الدخول": "Sign in", "جارٍ الاتصال…": "Connecting…", "مزامنة الآن": "Sync now", "تسجيل الخروج": "Sign out", "اتصلت اللوحة بالخادم": "The dashboard is connected to the server", "تمت المزامنة": "Synced", "بيانات عامة والتذييل": "General details", "اسم الشركة": "Company name", "رقم واتساب لاستقبال الطلبات": "WhatsApp number for cart orders", "رقم الهاتف في التذييل": "Phone number in the footer", "البريد الإلكتروني في التذييل": "Email in the footer", "نص السعر عند عدم تحديده": "Price text when none is set", "رابط الموقع (لزر «عرض الموقع»)": "Website link (for the View website button)", "أيقونة الشبكة تعمل في الموقع عندما تضع رابطها كاملًا يبدأ بـ https://، وتبقى باهتة حتى ذلك الحين.": "A social icon works on the site once its full link starting with https:// is set; until then it stays dimmed.", "رابط الخادم الذي يرسل إليه الموقع طلبات السلة": "Server URL the site sends cart orders to", "المظهر الافتراضي للموقع": "Default site theme", "داكن": "Dark", "فاتح": "Light", "وردي": "Pink", "أبيض وأسود": "Black & white", "رقم الهاتف والبريد في التذييل قيم تجريبية. ضع رقم الشركة وبريدها الحقيقيين قبل النشر.": "The footer phone and email are sample values. Put the company's real ones before going live.", "بريد الردود على العملاء": "Email for client replies", "يُحفظ على الخادم": "Saved on the server", "يعمل بعد ربط الخادم": "Works after connecting the server", "ردودك في «الرسائل» تصل إلى بريد العميل من هذا العنوان. يجب أن يكون بريدًا للشركة مضبوطًا في إعدادات SMTP على الخادم (ملف .env)، فلا يكفي كتابته هنا وحده.": "Your replies in Messages reach the client's email from this address. It must be a company mailbox set up in the server SMTP settings (.env file); writing it here alone is not enough.", "بريد المرسل": "Sender email", "اسم المرسل": "Sender name", "بريد المرسل غير صالح": "Invalid sender email", "حسابك": "Your account", "سوبر أدمن": "Super admin", "مشرف": "Admin", "كلمة المرور الحالية": "Current password", "كلمة المرور الجديدة (10 أحرف على الأقل)": "New password (at least 10 characters)", "تغيير كلمة المرور": "Change password", "تغيّرت كلمة المرور": "Password changed", "النسخ الاحتياطي": "Backup", "نسخة كاملة من بيانات اللوحة بملف واحد، لتنقلها إلى جهاز آخر.": "A full copy of the dashboard data in one file, to move it to another device.", "تصدير نسخة احتياطية": "Export backup", "استيراد نسخة احتياطية": "Import backup", "تصدير ملف المحتوى": "Export content file", "بيانات تجريبية": "Sample data", "طلبات ومحادثات وطلبات توظيف تجريبية لتجرّب اللوحة، وكل عنصر منها يحمل علامة «تجريبي».": "Sample orders, conversations and job applications to try the dashboard; each item is marked Sample.", "تُضاف محليًا ولا تُرسل إلى الخادم.": "They are added locally and not sent to the server.", "إضافة بيانات تجريبية": "Add sample data", "حذف البيانات التجريبية": "Delete sample data", "إعادة كل النصوص للأصل": "Reset all texts", "أُضيفت بيانات تجريبية": "Sample data added", "حُذفت البيانات التجريبية": "Sample data deleted", "عادت النصوص للأصل": "Texts reset", "تم الاستيراد": "Imported", "الملف غير صالح": "Invalid file", "المتصفح هنا لا يسمح بالحفظ الدائم، فالتعديلات تبقى حتى تغلق الصفحة. صدّر البيانات لتحتفظ بها.": "This browser does not allow permanent saving, so edits last until you close the page. Export a backup to keep them.", "ستعود كل نصوص الصفحات والأرقام إلى نصوص الموقع الأصلية. الطلبات تبقى كما هي. متأكد؟": "All page texts and numbers will go back to the site's original texts. Orders stay as they are. Are you sure?", "سيستبدل الاستيراد كل البيانات الحالية. متابعة؟": "Importing replaces all current data. Continue?", "رسائل نموذج «ابدأ مشروعك» من الموقع. افتح اسم العميل لتقرأ بياناته وترد عليه.": "Messages from the site's “Start your project” form. Open a client to read their details and reply.", "ابحث بالاسم أو البريد…": "Search by name or email…", "ابحث في الرسائل": "Search messages", "الكل": "All", "غير مقروءة": "Unread", "المميزة": "Starred", "مميزة": "Starred", "لا توجد محادثات في هذا القسم.": "No conversations here.", "لم تصل رسائل بعد. تظهر هنا رسائل نموذج «ابدأ مشروعك» فور إرسالها.": "No messages yet. Messages from the “Start your project” form show here as soon as they are sent.", "لا توجد محادثات بعد.": "No conversations yet.", "أضف محادثات تجريبية للمعاينة": "Add sample conversations to preview", "اختر محادثة من القائمة لتقرأها وترد عليها.": "Choose a conversation from the list to read and reply.", "رجوع إلى القائمة": "Back to the list", "إضافة إلى المميزة": "Add to starred", "إزالة من المميزة": "Remove from starred", "تعليم كغير مقروءة": "Mark as unread", "حذف المحادثة": "Delete conversation", "بيانات النموذج": "Form details", "البريد": "Email", "الهاتف": "Phone", "اضغط للتنزيل": "Tap to download", "رد على هذه الرسالة": "Reply to this message", "إلغاء الرد على الرسالة": "Cancel reply", "إرفاق ملف": "Attach file", "إزالة المرفق": "Remove attachment", "اكتب ردك…": "Write your reply…", "اكتب ردك": "Write your reply", "إرسال": "Send", "اليوم": "Today", "أمس": "Yesterday", "ليست لديك صلاحية الرد على الرسائل.": "You don't have permission to reply to messages.", "✓✓ وصل بالبريد": "✓✓ Delivered by email", "تعذّر الإرسال بالبريد": "Email sending failed", "لم يُرسل: بريد الشركة غير مربوط": "Not sent: company email not connected", "جارٍ الإرسال…": "Sending…", "تجريبي: لم يُرسل": "Sample: not sent", "لا توجد رسائل.": "No messages.", "عُلّمت كغير مقروءة": "Marked as unread", "حُذفت المحادثة": "Conversation deleted", "حُدّثت الرسائل": "Messages refreshed", "أُرسل الرد إلى بريد العميل": "Reply sent to the client's email", "حُفظ الرد، وتعذّر إرساله بالبريد": "Reply saved, but the email could not be sent", "حُفظ الرد. لن يصل إلى العميل قبل ربط بريد الشركة": "Reply saved. It won't reach the client until the company email is connected", "حُفظ الرد في المعاينة، ولم يُرسل لأحد": "Reply saved in preview; nothing was sent", "حُفظ الرد. لن يصل إلى العميل قبل تشغيل الخادم وربط بريد الشركة": "Reply saved. It won't reach the client until the server runs and the company email is connected", "نوع الملف غير مسموح": "File type not allowed", "حجم الملف أكبر من 10 ميغابايت": "The file is larger than 10 MB", "في وضع المعاينة: الملف حتى 1 ميغابايت": "In preview mode, files up to 1 MB", "الملف غير محفوظ في وضع المعاينة": "The file isn't stored in preview mode", "تعذّر فتح الملف": "Could not open the file", "أُضيفت محادثات تجريبية": "Sample conversations added", "وضع المعاينة: هذه المحادثات محفوظة في هذا المتصفح فقط. رسائل العملاء الحقيقية تصل هنا بعد تشغيل خادم ساينترا وربط اللوحة به، والرد لا يصل إلى العميل قبل ربط بريد الشركة.": "Preview mode: these conversations are saved in this browser only. Real client messages arrive here once the Saintra server runs and the dashboard is connected to it; replies don't reach the client until the company email is connected.", "بريد الشركة غير مربوط بعد: الرد يُحفظ هنا ولا يصل إلى العميل. اضبط إعدادات SMTP على الخادم، وبريد المرسل من «الإعدادات والتصدير».": "Company email not connected yet: replies are saved here and don't reach the client. Set up SMTP on the server, and the sender email in Settings.", "الرد يصل إلى بريد العميل من": "Replies reach the client's email from", "رسائل نموذج الموقع تصل هنا مباشرة. الرد يُحفظ في المحادثة، ولا يصل إلى بريد العميل قبل تشغيل الخادم وربط بريد الشركة.": "Website form messages arrive here directly. Replies are saved in the conversation and don't reach the client's email until the server runs and the company email is connected.", "السوبر أدمن ينشئ حسابات المشرفين ويحدد ما يراه كل واحد منهم.": "The super admin creates admin accounts and decides what each one sees.", "إضافة مشرف": "Add admin", "حسابات المشرفين وكلمات مرورهم تُحفظ في قاعدة بيانات خادم ساينترا، فهذا القسم يعمل بعد تشغيل الخادم وتسجيل الدخول بحساب السوبر أدمن من «الإعدادات والتصدير».": "Admin accounts and passwords are stored in the Saintra server database, so this section works once the server runs and you sign in as super admin from Settings.", "هذا القسم للسوبر أدمن فقط.": "This section is for the super admin only.", "جارٍ التحميل…": "Loading…", "المشرف": "Admin", "الدور": "Role", "الصلاحيات": "Permissions", "آخر دخول": "Last sign-in", "كل الصلاحيات": "All permissions", "بلا صلاحيات": "No permissions", "فعّال": "Active", "موقوف": "Suspended", "اسم المستخدم (بالإنجليزي)": "Username (English letters)", "الاسم الظاهر في الردود": "Name shown on replies", "مثل: علي من فريق المبيعات": "e.g. Ali from sales", "كلمة المرور (10 أحرف على الأقل)": "Password (at least 10 characters)", "كلمة مرور جديدة (اتركها فارغة لتبقى كما هي)": "New password (leave empty to keep it)", "السوبر أدمن يملك كل الصلاحيات دائمًا.": "The super admin always has every permission.", "الحساب فعّال": "Account active", "قراءة الرسائل": "Read messages", "الرد على الرسائل": "Reply to messages", "نصوص الصفحات والقوائم": "Page texts and lists", "المشاريع وشعاراتها": "Projects and logos", "الإعدادات": "Settings", "حُذف الحساب": "Account deleted", "كلمة المرور 10 أحرف على الأقل": "Password must be at least 10 characters", "إضافة": "Add", "إغلاق": "Close", "أنت": "You", "PNG أو JPG أو WebP، ويفضّل مربعًا بخلفية شفافة. تصغّره اللوحة إلى 160 بكسل. بدون شعار يظهر أول حرف من الاسم.": "PNG, JPG or WebP, ideally square with a transparent background. The dashboard shrinks it to 160 px. Without a logo, the first letter of the name shows.", "انتهت الجلسة. سجّل الدخول من جديد من الإعدادات.": "Session expired. Sign in again from Settings.", "انتهت الجلسة، سجّل الدخول من جديد": "Session expired, sign in again", "لم يُحفظ": "Not saved", "لم يُحذف": "Not deleted", "الأعمال والمؤسسات": "Business & institutions", "التجارة والخدمات": "Retail & services", "التنقل والخرائط": "Mobility & maps", "المجتمع والترفيه": "Community & entertainment", "سامر الأحمد": "Samer Al-Ahmad", "ريم الحسن": "Reem Al-Hassan", "مؤسسة الأمل التعليمية": "Al-Amal Education", "عميل تجريبي": "Sample client", "متقدّم تجريبي": "Sample applicant"};
+UI_EN['لم يُنشر على خادم الموقع. المسودات النصية محفوظة محليًا.'] = 'Not published to the website server. Text drafts are saved locally.';
+UI_EN['توجد نصوص محفوظة محليًا وستُزامن عند الاتصال إذا لم تتعارض مع الخادم.'] = 'Local text drafts will sync when connected if they do not conflict with the server.';
+UI_EN['تغيّرت بعض النصوص على الخادم. راجع المسودات واحفظها بعد تأكيد الاستبدال.'] = 'Some server texts have changed. Review drafts and confirm before replacing them.';
+UI_EN['تغيّر النص على الخادم. هل تريد استبداله بالمسودة المحلية؟'] = 'The server text has changed. Replace it with the local draft?';
+UI_EN['بعض المسودات لم تُزامن. راجع الاتصال وأعد المحاولة.'] = 'Some drafts were not synced. Check the connection and try again.';
+UI_EN['تغيّرت القيمة على الخادم. هل تريد استبدالها بالمسودة المحلية؟'] = 'The server value has changed. Replace it with the local draft?';
+UI_EN['تغيّرت بعض القيم على الخادم. راجع المسودات واحفظها بعد تأكيد الاستبدال.'] = 'Some server values have changed. Review drafts and confirm before replacing them.';
+UI_EN['توجد مسودات محفوظة محليًا وستُزامن عند الاتصال إذا لم تتعارض مع الخادم.'] = 'Local drafts will sync when connected if they do not conflict with the server.';
+UI_EN['لم يُنشر على خادم الموقع. المسودات محفوظة محليًا.'] = 'Not published to the website server. Drafts are saved locally.';
+UI_EN['ليست لديك صلاحية حفظ الإعدادات'] = 'You do not have permission to save settings.';
+UI_EN['تعذّر النشر والحفظ الدائم للمسودة في المتصفح. اترك النموذج مفتوحًا وأعد المحاولة.'] = 'Publishing and saving the draft in this browser failed. Keep the form open and try again.';
+UI_EN['تسجيل الدخول إلى اللوحة'] = 'Sign in to the dashboard';
+UI_EN['اتصلت اللوحة بخادم الموقع. سجّل الدخول لحفظ التعديلات ومزامنة المسودات.'] = 'The dashboard found the website server. Sign in to save changes and sync drafts.';
+UI_EN['لاحقًا'] = 'Later';
+UI_EN['سجّل الدخول لحفظ التعديلات على خادم الموقع.'] = 'Sign in to save changes to the website server.';
+UI_EN['لم يُنشر على خادم الموقع. المسودات محفوظة محليًا؛ سجّل الدخول لمزامنتها.'] = 'Not published to the website server. Drafts are saved locally; sign in to sync them.';
+UI_EN['تعذّر مزامنة خادم الموقع؛ تبقى المسودات في هذا المتصفح.'] = 'The website server could not be synced; drafts remain in this browser.';
+UI_EN['تعذّرت مزامنة الخادم'] = 'Server sync failed';
+UI_EN['يلزم تسجيل الدخول'] = 'Sign-in required';
+UI_EN['الخادم غير متاح'] = 'Server unavailable';
+UI_EN['خادم الموقع غير متاح؛ تحقق من تشغيله.'] = 'The website server is unavailable; check that it is running.';
+UI_EN['تمت مزامنة الخادم'] = 'Server synced';
+UI_EN['حاول مجددًا'] = 'Try again';
+UI_EN['تعذّر العثور على خادم الموقع'] = 'The website server could not be found';
+UI_EN['تغيّرت الإعدادات على الخادم. هل تريد استبدال القيم التي عدّلتها؟'] = 'Settings changed on the server. Replace the values you edited?';
+UI_EN['حساب الخادم'] = 'Server account';
+UI_EN['تتعرف اللوحة على خادم الموقع تلقائيًا. سجّل الدخول لحفظ التعديلات في قاعدة البيانات.'] = 'The dashboard detects the website server automatically. Sign in to save changes to the database.';
+UI_EN['تعذّر تحديد خادم الموقع تلقائيًا. تحقّق من تشغيل الخادم وإعداد الموقع.'] = 'The website server could not be detected. Check that the server is running and configured.';
 let LANG = (() => { try { return localStorage.getItem('saintra-dashboard-lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; } })();
 const isEn = () => LANG === 'en';
 const LOC = () => isEn() ? 'en-GB' : 'ar';
@@ -1109,15 +1282,26 @@ function applyLang(rerender = true) {
 
 const VIEWS_R = { overview, roadmap, settings, messages, users };
 addEventListener('resize', () => { if (cur === 'overview') drawOrders(); });
-const siteHref = () => /\/dashboard\/?(index\.html)?$/.test(location.pathname) && location.protocol !== 'about:' && !/claude|claudeusercontent/.test(location.hostname) ? '/' : (/^https:\/\/\S+$/.test(DB.settings.siteUrl || '') ? DB.settings.siteUrl : 'https://claude.ai/artifact/5rqWTGBTvMKtDeKdaRJkKW');
+const siteHref = () => /^\/dashboard(?:\/|$)/.test(location.pathname) && location.protocol !== 'about:' && !/claude|claudeusercontent/.test(location.hostname) ? '/' : (/^https:\/\/\S+$/.test(DB.settings.siteUrl || '') ? DB.settings.siteUrl : 'https://claude.ai/artifact/5rqWTGBTvMKtDeKdaRJkKW');
 const setSite = () => { const a = $('toSite'); if (a) a.href = siteHref(); };
 setSite();
 applyLang(false);
 $('langBtn').onclick = () => { LANG = isEn() ? 'ar' : 'en'; try { localStorage.setItem('saintra-dashboard-lang', LANG); } catch (e) {} applyLang(); };
-setConn(online() ? 'on' : 'off');
-go('overview');
-liveStart();
-if (online()) pull().then(() => { if (cur === 'overview') overview(); }).catch(() => setConn('err'));
+function showSignIn() { const d = $('authDialog'); if (!backendDiscovered || online() || !d || d.open) return; $('authError').hidden = true; d.showModal(); }
+$('authClose').onclick = $('authLater').onclick = () => $('authDialog').close();
+$('authForm').onsubmit = async e => { e.preventDefault(); const f = e.target, button = $('authSubmit'), error = $('authError'), fd = new FormData(f); button.disabled = true; error.hidden = true;
+  try { await login(API.url, String(fd.get('u') || ''), String(fd.get('p') || '')); f.elements.p.value = ''; $('authDialog').close(); if ($('dlg').open || $('view').querySelector('.acc.editing, form.editing')) renderNav(); else go(cur, { replace: true }); toast('اتصلت اللوحة بالخادم'); }
+  catch (err) { setConn('err'); error.textContent = (isEn() ? (online() ? 'Signed in, but sync failed: ' : 'Sign-in failed: ') : (online() ? 'تم تسجيل الدخول لكن تعذّرت المزامنة: ' : 'تعذّر الدخول: ')) + err.message; error.hidden = false; }
+  finally { button.disabled = false; }
+};
+addEventListener('popstate', () => go(dashboardView(location.pathname), { replace: true }));
+addEventListener('online', retryBackend);
+async function startDashboard() {
+  await configureBackend(); setConn(online() ? 'on' : 'off');
+  if (online()) try { await pull(); } catch (e) { setConn('err'); toast(syncErrorMessage(e.message)); }
+  go(dashboardView(location.pathname), { replace: true }); if (!online()) showSignIn(); liveStart();
+}
+startDashboard();
 </script>
 </body>
 </html>

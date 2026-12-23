@@ -5,16 +5,18 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve, extname, sep } from 'node:path';
 import { hashPassword, verifyPassword, signToken, verifyToken } from './auth.js';
 import { rateLimiter } from './ratelimit.js';
-import { orderInput, orderPatch, projectInput, serviceInput, contentInput, ORDER_STATUS } from './validate.js';
+import { orderInput, orderPatch, projectInput, serviceInput, applicationInput, contentInput, ORDER_STATUS } from './validate.js';
 import { buildContent } from './content.js';
 import { readMultipart } from './multipart.js';
 import { checkFile, fileStore, MAX_FILE } from './files.js';
 import { sendMail, smtpConfigured, EMAIL_RE } from './mail.js';
+import { makeRestoreBackup } from './restore-backup.js';
 
 // صلاحيات المشرفين. السوبر أدمن يملكها كلها، ويضيف المشرفين ويحدد صلاحياتهم.
-export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', settings: 'الإعدادات' };
+export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', applications: 'طلبات التوظيف', settings: 'الإعدادات' };
 
 const now = () => new Date().toISOString();
+const nextTimestamp = previous => { const t = Date.parse(previous || ''); return new Date(Math.max(Date.now(), Number.isFinite(t) ? t + 1 : 0)).toISOString(); };
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
@@ -27,6 +29,7 @@ const rowUser = r => r && ({ id: r.id, username: r.username, display_name: r.dis
 const rowThread = r => r && ({ id: r.id, name: r.name, email: r.email, phone: r.phone, service: r.service, lang: r.lang, unread: !!r.unread, starred: !!r.starred, last_text: r.last_text, last_from: r.last_from, created_at: r.created_at, updated_at: r.updated_at });
 const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error, created_at: r.created_at });
 const rowOrder = r => r && ({ id: String(r.id), number: r.id, customer: r.customer, phone: r.phone, notes: r.notes, items: JSON.parse(r.items || '[]'), status: r.status, source: r.source, lang: r.lang, created_at: r.created_at, updated_at: r.updated_at });
+const rowApplication = r => r && ({ id: r.id, date: r.date, name: r.name, phone: r.phone, dept: r.dept, status: r.status, notes: r.notes, created_at: r.created_at, updated_at: r.updated_at });
 
 export function createApp({ db, config }) {
   const cfg = { tokenTtlHours: 12, corsOrigins: [], staticDir: '', publicApiUrl: '', trustProxy: false, ...config };
@@ -41,7 +44,7 @@ export function createApp({ db, config }) {
   const smtp = cfg.smtp || {};
 
   const getDoc = () => { const r = db.get("SELECT value FROM content WHERE key = 'site'"); return r ? JSON.parse(r.value) : {}; };
-  const putDoc = d => db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify(d), now());
+  const putDoc = (d, updatedAt) => db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify(d), updatedAt);
   const projects = () => db.all('SELECT * FROM projects ORDER BY sort, created_at').map(rowProject);
   const services = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(rowService);
 
@@ -53,7 +56,7 @@ export function createApp({ db, config }) {
     const o = req.headers.origin; if (!o) return;
     if (cfg.corsOrigins.includes('*') || cfg.corsOrigins.includes(o)) {
       res.setHeader('Access-Control-Allow-Origin', cfg.corsOrigins.includes('*') ? '*' : o); res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS'); res.setHeader('Access-Control-Max-Age', '600');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, If-Match'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS'); res.setHeader('Access-Control-Max-Age', '600');
     }
   }
   function send(res, status, data, headers = {}) {
@@ -80,6 +83,7 @@ export function createApp({ db, config }) {
   const fileRow = id => id ? db.get('SELECT * FROM files WHERE id = ?', id) : null;
   const threadMsgs = id => db.all('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at, rowid', id).map(r => rowMsg(r, fileRow(r.file_id)));
   const check = r => { if (r.error) throw new HttpError(422, r.error); return r.value; };
+  const checkRevision = (req, row) => { if (req.headers['if-match'] !== undefined && req.headers['if-match'] !== row.updated_at) throw new HttpError(409, 'تغيّرت البيانات على الخادم. حدّثها وراجع التعديل قبل الحفظ.'); };
   const apiUrlFor = req => cfg.publicApiUrl || `${cfg.trustProxy && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
 
   // ===== المسارات =====
@@ -118,13 +122,18 @@ export function createApp({ db, config }) {
     db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.next), u.id); return { ok: true };
   });
 
-  on('GET', '/api/admin/content', req => { auth(req); return { content: getDoc() }; });
+  on('GET', '/api/admin/content', req => { auth(req); const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'"); return { content: row ? JSON.parse(row.value) : {}, revision: row ? row.updated_at : '0' }; });
   on('PUT', '/api/admin/content', async req => { const u = auth(req); const v = check(contentInput(await body(req, 2 * 1024 * 1024)));
     if (!u.perms.includes('settings')) delete v.settings; // من لا يملك صلاحية الإعدادات تُحفظ نصوصه فقط
     if (!u.perms.includes('content')) { for (const k of ['texts', 'nums', 'departments', 'faq']) delete v[k]; }
     if (!Object.keys(v).length) throw new HttpError(403, 'ليست لديك صلاحية لهذا القسم');
-    const old = getDoc(); if (v.settings) v.settings = { ...(old.settings || {}), ...v.settings };
-    const d = { ...old, ...v }; putDoc(d); return { content: d }; });
+    return db.tx(() => {
+      const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'"), revision = row ? row.updated_at : '0';
+      if (req.headers['if-match'] !== undefined && req.headers['if-match'] !== revision) throw new HttpError(409, 'تغيّر المحتوى على الخادم. حدّث البيانات وراجع المسودة قبل إعادة الحفظ.');
+      const old = row ? JSON.parse(row.value) : {}; if (v.settings) v.settings = { ...(old.settings || {}), ...v.settings };
+      const d = { ...old, ...v }, nextRevision = nextTimestamp(row && row.updated_at);
+      putDoc(d, nextRevision); return { content: d, revision: nextRevision };
+    }); });
 
   for (const [name, table, input, row] of [['projects', 'projects', projectInput, rowProject], ['products', 'projects', projectInput, rowProject], ['services', 'services', serviceInput, rowService]]) {
     const perm = table === 'projects' ? 'projects' : 'content';
@@ -135,9 +144,10 @@ export function createApp({ db, config }) {
       db.run(`INSERT INTO ${table} (id, ${cols.join(', ')}, sort, created_at, updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?, ?, ?)`, id, ...cols.map(c => v[c]), sort, t, t);
       return { item: row(db.get(`SELECT * FROM ${table} WHERE id = ?`, id)) }; });
     on('PUT', `/api/admin/${name}/:id`, async (req, res, p) => { auth(req, perm); const v = check(input(await body(req, 8 * 1024 * 1024)));
-      const r = db.run(`UPDATE ${table} SET ${cols.map(c => c + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map(c => v[c]), now(), p.id);
-      if (!r.changes) throw new HttpError(404, 'غير موجود'); return { item: row(db.get(`SELECT * FROM ${table} WHERE id = ?`, p.id)) }; });
-    on('DELETE', `/api/admin/${name}/:id`, (req, res, p) => { auth(req, perm); const r = db.run(`DELETE FROM ${table} WHERE id = ?`, p.id); if (!r.changes) throw new HttpError(404, 'غير موجود'); return { ok: true }; });
+      return db.tx(() => { const current = db.get(`SELECT * FROM ${table} WHERE id = ?`, p.id); if (!current) throw new HttpError(404, 'غير موجود'); checkRevision(req, current);
+        db.run(`UPDATE ${table} SET ${cols.map(c => c + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map(c => v[c]), nextTimestamp(current.updated_at), p.id);
+        return { item: row(db.get(`SELECT * FROM ${table} WHERE id = ?`, p.id)) }; }); });
+    on('DELETE', `/api/admin/${name}/:id`, (req, res, p) => { auth(req, perm); return db.tx(() => { const current = db.get(`SELECT * FROM ${table} WHERE id = ?`, p.id); if (!current) throw new HttpError(404, 'غير موجود'); checkRevision(req, current); db.run(`DELETE FROM ${table} WHERE id = ?`, p.id); return { ok: true }; }); });
   }
 
   on('GET', '/api/admin/orders', (req, res, p, url) => { auth(req, 'orders'); const s = url.searchParams.get('status');
@@ -150,9 +160,76 @@ export function createApp({ db, config }) {
     return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(r.lastInsertRowid))) }; });
   on('PATCH', '/api/admin/orders/:id', async (req, res, p) => { auth(req, 'orders'); const v = check(orderPatch(await body(req, 32 * 1024)));
     if (v.items) v.items = JSON.stringify(v.items); const keys = Object.keys(v);
-    const r = db.run(`UPDATE orders SET ${keys.map(k => k + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map(k => v[k]), now(), Number(p.id));
-    if (!r.changes) throw new HttpError(404, 'الطلب غير موجود'); return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(p.id))) }; });
-  on('DELETE', '/api/admin/orders/:id', (req, res, p) => { auth(req, 'orders'); const r = db.run('DELETE FROM orders WHERE id = ?', Number(p.id)); if (!r.changes) throw new HttpError(404, 'الطلب غير موجود'); return { ok: true }; });
+    return db.tx(() => { const current = db.get('SELECT * FROM orders WHERE id = ?', Number(p.id)); if (!current) throw new HttpError(404, 'الطلب غير موجود'); checkRevision(req, current);
+      db.run(`UPDATE orders SET ${keys.map(k => k + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map(k => v[k]), nextTimestamp(current.updated_at), Number(p.id));
+      return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(p.id))) }; }); });
+  on('DELETE', '/api/admin/orders/:id', (req, res, p) => { auth(req, 'orders'); return db.tx(() => { const current = db.get('SELECT * FROM orders WHERE id = ?', Number(p.id)); if (!current) throw new HttpError(404, 'الطلب غير موجود'); checkRevision(req, current); db.run('DELETE FROM orders WHERE id = ?', Number(p.id)); return { ok: true }; }); });
+
+  on('GET', '/api/admin/applications', req => { auth(req, 'applications'); return { items: db.all('SELECT * FROM applications ORDER BY date DESC, created_at DESC').map(rowApplication) }; });
+  on('POST', '/api/admin/applications', async req => { auth(req, 'applications'); const b = await body(req, 32 * 1024), v = check(applicationInput(b)), id = b.id || randomUUID(), t = now();
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw new HttpError(422, 'معرّف طلب التوظيف غير صالح');
+    return db.tx(() => { const existing = db.get('SELECT * FROM applications WHERE id = ?', id);
+      if (existing) { if (Object.keys(v).some(k => existing[k] !== v[k])) throw new HttpError(409, 'طلب توظيف بالمعرّف نفسه يحتوي بيانات مختلفة'); return { item: rowApplication(existing) }; }
+      db.run('INSERT INTO applications (id, date, name, phone, dept, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, v.date, v.name, v.phone, v.dept, v.status, v.notes, t, t);
+      return { item: rowApplication(db.get('SELECT * FROM applications WHERE id = ?', id)) }; }); });
+  on('PUT', '/api/admin/applications/:id', async (req, res, p) => { auth(req, 'applications'); const v = check(applicationInput(await body(req, 32 * 1024)));
+    return db.tx(() => { const current = db.get('SELECT * FROM applications WHERE id = ?', p.id); if (!current) throw new HttpError(404, 'طلب التوظيف غير موجود'); checkRevision(req, current);
+      db.run('UPDATE applications SET date = ?, name = ?, phone = ?, dept = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?', v.date, v.name, v.phone, v.dept, v.status, v.notes, nextTimestamp(current.updated_at), p.id);
+      return { item: rowApplication(db.get('SELECT * FROM applications WHERE id = ?', p.id)) }; }); });
+  on('DELETE', '/api/admin/applications/:id', (req, res, p) => { auth(req, 'applications'); return db.tx(() => { const current = db.get('SELECT * FROM applications WHERE id = ?', p.id); if (!current) throw new HttpError(404, 'طلب التوظيف غير موجود'); checkRevision(req, current); db.run('DELETE FROM applications WHERE id = ?', p.id); return { ok: true }; }); });
+
+  on('POST', '/api/admin/restore', async req => {
+    auth(req, 'super');
+    const b = await body(req, 32 * 1024 * 1024), d = b && b.backup;
+    if (b.confirm !== 'REPLACE_SUPPORTED_RECORDS' || !d || d.version !== 2) throw new HttpError(422, 'يلزم تأكيد صريح ونسخة صالحة للاستعادة');
+    if (Array.isArray(d.projects) && Array.isArray(d.products) && JSON.stringify(d.projects) !== JSON.stringify(d.products)) throw new HttpError(422, 'قائمتا المشاريع القديمتان مختلفتان؛ راجع النسخة قبل الاستعادة');
+    const lists = { projects: d.projects || d.products, services: d.services, orders: d.orders, applications: d.applications };
+    if (Object.values(lists).some(x => !Array.isArray(x) || x.length > 10000)) throw new HttpError(422, 'قوائم النسخة غير صالحة');
+    for (const k of Object.keys(lists)) { if (lists[k].some(x => !x || typeof x !== 'object' || Array.isArray(x))) throw new HttpError(422, 'عنصر غير صالح في ' + k); lists[k] = lists[k].filter(x => !x.sample); }
+    const ids = new Set(), values = {};
+    for (const [k, list] of Object.entries(lists)) {
+      ids.clear(); values[k] = list.map((item, index) => {
+        const id = String(item.id ?? '');
+        if (!(k === 'orders' ? /^[1-9]\d{0,14}$/.test(id) && Number.isSafeInteger(Number(id)) : /^[A-Za-z0-9_-]{1,80}$/.test(id)) || ids.has(id)) throw new HttpError(422, 'معرّف مفقود أو مكرر في ' + k);
+        if (k === 'orders' && item.source && !['site', 'manual'].includes(item.source)) throw new HttpError(422, 'مصدر طلب غير مدعوم في النسخة');
+        if (item.created_at && Number.isNaN(Date.parse(item.created_at))) throw new HttpError(422, 'تاريخ إنشاء غير صالح في النسخة');
+        ids.add(id);
+        const value = check(k === 'projects' ? projectInput(item) : k === 'services' ? serviceInput(item) : k === 'orders' ? orderInput(item, { admin: true }) : applicationInput(item));
+        return { id, item, value, index };
+      });
+    }
+    if (!d.texts || !d.nums || !Array.isArray(d.departments) || !Array.isArray(d.faq) || !d.settings) throw new HttpError(422, 'محتوى النسخة غير مكتمل');
+    const doc = check(contentInput({ texts: d.texts, nums: d.nums, departments: d.departments, faq: d.faq, settings: d.settings }));
+    if (doc.departments.length !== d.departments.length || doc.faq.length !== d.faq.length) throw new HttpError(422, 'تحتوي النسخة على قسم أو سؤال غير صالح');
+    const saved = await makeRestoreBackup(db, cfg.restoreBackupDir);
+    return db.tx(() => {
+      auth(req, 'super');
+      if (!saved.matches()) throw new HttpError(409, 'تغيّرت قاعدة البيانات أثناء النسخ الاحتياطي. أعد المحاولة');
+      const currentContent = db.get("SELECT updated_at FROM content WHERE key = 'site'");
+      if (!b.expected || b.expected.content !== (currentContent?.updated_at || '0')) throw new HttpError(409, 'تغيّر المحتوى منذ المزامنة؛ راجعه قبل الاستعادة');
+      for (const k of Object.keys(lists)) {
+        const current = db.all(`SELECT id, updated_at FROM ${k}`).map(r => [String(r.id), r.updated_at]).sort((a, z) => a[0].localeCompare(z[0]));
+        const expected = b.expected[k];
+        if (!Array.isArray(expected) || JSON.stringify(current) !== JSON.stringify(expected)) throw new HttpError(409, 'تغيّرت بيانات ' + k + ' منذ المزامنة؛ راجعها قبل الاستعادة');
+      }
+      for (const p of values.projects) for (const image of JSON.parse(p.value.details).gallery || []) if (image.startsWith('/media/')) { const id = image.slice('/media/'.length); if (!db.get('SELECT id FROM media WHERE id = ?', id) || !existsSync(join(mediaDir, id))) throw new HttpError(422, 'النسخة تشير إلى صورة غير موجودة على الخادم'); }
+      const old = Object.fromEntries(Object.keys(lists).map(k => [k, new Map(db.all(`SELECT id, created_at, updated_at FROM ${k}`).map(r => [String(r.id), r]))]));
+      const at = now();
+      for (const k of Object.keys(lists)) db.run(`DELETE FROM ${k}`);
+      const insert = (table, cols, row) => db.run(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, ...cols.map(c => row[c]));
+      for (const [k, records] of Object.entries(values)) for (const r of records) {
+        const prev = old[k].get(r.id), row = { ...r.value, id: k === 'orders' ? Number(r.id) : r.id, created_at: prev?.created_at || (r.item.created_at ? new Date(r.item.created_at).toISOString() : at), updated_at: nextTimestamp(prev?.updated_at), sort: r.index };
+        if (k === 'projects') insert(k, ['id','logo','name','name_en','kind','kind_en','description','description_en','status','cat','price','details','sort','created_at','updated_at'], row);
+        else if (k === 'services') insert(k, ['id','orig','name','name_en','description','description_en','price','sort','created_at','updated_at'], row);
+        else if (k === 'orders') { row.items = JSON.stringify(row.items); row.status ||= 'new'; row.source = r.item.source || 'manual'; insert(k, ['id','customer','phone','notes','items','status','source','lang','created_at','updated_at'], row); }
+        else insert(k, ['id','date','name','phone','dept','status','notes','created_at','updated_at'], row);
+      }
+      const oldDoc = db.get("SELECT value, updated_at FROM content WHERE key = 'site'");
+      const previousDoc = oldDoc ? JSON.parse(oldDoc.value) : {};
+      putDoc({ ...previousDoc, ...doc, settings: { ...(previousDoc.settings || {}), ...doc.settings } }, nextTimestamp(oldDoc?.updated_at));
+      return { ok: true, counts: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.length])) };
+    });
+  });
 
   // ===== رسائل نموذج «ابدأ مشروعك» =====
   async function form(req, maxBytes) {
@@ -287,6 +364,12 @@ export function createApp({ db, config }) {
         const out = await r.fn(req, res, m.groups || {}, url); if (!res.headersSent && out !== undefined) send(res, 200, out); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'المسار غير موجود');
       if (await serveStatic(req, res, url.pathname)) return;
+      const dashboardPage = /^\/dashboard\/(?:overview|messages|orders|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|general))\/?$/.test(url.pathname);
+      if (dashboardPage && await serveStatic(req, res, '/dashboard/index.html')) return;
+      // Serve the public entry point only for public page URLs, never for API or missing assets.
+      const publicPage = /^\/(?:projects(?:\/[^/]+)?|services|enterprise|roadmap|about|careers|tech|faq|privacy|terms)\/?$/.test(url.pathname);
+      const htmlPage = !/\.[^/]+\/?$/.test(url.pathname) || /\btext\/html\b/i.test(req.headers.accept || '');
+      if (publicPage && htmlPage && await serveStatic(req, res, '/index.html')) return;
       send(res, 404, { error: 'غير موجود' });
     } catch (e) {
       if (e instanceof HttpError) return send(res, e.status, { error: e.message }, e.extra || {});
@@ -304,7 +387,7 @@ export function bootstrap(db, { adminUser, adminPass, seed }) {
       db.run('INSERT INTO users (username, password_hash, created_at, role) VALUES (?, ?, ?, ?)', adminUser, hashPassword(adminPass), now(), 'super'); notes.push('أُنشئ حساب السوبر أدمن: ' + adminUser);
     } else notes.push('لا يوجد مستخدم بعد. ضع ADMIN_USERNAME وADMIN_PASSWORD في ملف .env ثم أعد التشغيل.');
   }
-  if (seed && !db.get('SELECT id FROM projects LIMIT 1') && !db.get('SELECT id FROM services LIMIT 1')) {
+  if (seed && !db.get('SELECT id FROM projects LIMIT 1') && !db.get('SELECT id FROM services LIMIT 1') && !db.get("SELECT key FROM content WHERE key = 'site'")) {
     db.tx(() => {
       const t = now();
       (seed.projects || seed.products || []).forEach((p, i) => db.run('INSERT INTO projects (id, logo, name, name_en, kind, kind_en, description, description_en, status, cat, price, sort, created_at, updated_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', randomUUID(), p.logo || '', p.name, p.name_en || '', p.kind || '', p.kind_en || '', p.desc || '', p.desc_en || '', p.status || 'dev', p.cat || 'trade', p.price || '', i + 1, t, t, JSON.stringify(p.details || {})));

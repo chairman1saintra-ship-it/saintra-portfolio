@@ -85,6 +85,18 @@ export function serviceInput(b) {
   return e ? { error: e } : { value: v };
 }
 
+export function applicationInput(b) {
+  b = b || {};
+  const name = str(b.name), phone = str(b.phone), dept = str(b.dept), notes = str(b.notes), status = str(b.status) || 'new';
+  const date = str(b.date) || new Date().toISOString().slice(0, 10);
+  if (!name || name.length > 120) return { error: 'اسم المتقدّم غير صالح' };
+  if (phone && !PHONE_RE.test(phone)) return { error: 'رقم الهاتف غير صالح' };
+  if (dept.length > 120 || notes.length > 2000) return { error: 'القسم أو الملاحظات أطول من المسموح' };
+  if (!['new', 'progress', 'done', 'rej'].includes(status)) return { error: 'حالة طلب التوظيف غير معروفة' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return { error: 'تاريخ غير صالح' };
+  return { value: { date, name, phone, dept, status, notes } };
+}
+
 // مستند المحتوى الذي تحفظه اللوحة
 export function contentInput(b) {
   b = b || {};
