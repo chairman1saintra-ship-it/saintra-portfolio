@@ -106,10 +106,21 @@ test('المشرفون والصلاحيات', async () => {
   assert.equal((await call('DELETE', '/api/admin/users/' + c.data.item.id, { token: superTok })).status, 200);
 });
 
-test('شعار المنتج يصل إلى content.js', async () => {
-  const p = (await call('GET', '/api/admin/products', { token: superTok })).data.items[0];
+test('شعار المشروع يصل إلى content.js', async () => {
+  const p = (await call('GET', '/api/admin/projects', { token: superTok })).data.items[0];
   const logo = 'data:image/png;base64,' + PNG.toString('base64');
   assert.equal((await call('PUT', '/api/admin/products/' + p.id, { token: superTok, json: { ...p, logo: 'javascript:alert(1)' } })).status, 422);
   assert.equal((await call('PUT', '/api/admin/products/' + p.id, { token: superTok, json: { ...p, logo } })).data.item.logo, logo);
-  const c = await call('GET', '/api/content'); assert.equal(c.data.products.find(x => x.name === p.name).logo, logo);
+  const c = await call('GET', '/api/content'); assert.equal(c.data.projects.find(x => x.name === p.name).logo, logo); assert.deepEqual(c.data.products, c.data.projects);
+});
+
+test('صلاحية المنتجات القديمة تمنح وصول المشاريع دون منح صلاحيات أخرى', async () => {
+  const created = await call('POST', '/api/admin/users', { token: superTok, json: { username: 'projectadmin', password: 'project-strong-pass', perms: ['products'] } });
+  assert.equal(created.status, 200);
+  const auth = (await call('POST', '/api/auth/login', { json: { username: 'projectadmin', password: 'project-strong-pass' } })).data;
+  assert.ok(auth.user.perms.includes('projects')); assert.ok(auth.user.perms.includes('products'));
+  const p = (await call('GET', '/api/admin/projects', { token: auth.token })).data.items[0];
+  assert.equal((await call('PUT', '/api/admin/projects/' + p.id, { token: auth.token, json: p })).status, 200);
+  assert.equal((await call('PUT', '/api/admin/products/' + p.id, { token: auth.token, json: p })).status, 200);
+  assert.equal((await call('GET', '/api/admin/orders', { token: auth.token })).status, 403);
 });

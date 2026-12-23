@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ساينترا · مدار</title>
-<meta name="claude:search" content="موقع شركة ساينترا للبرمجيات بالعربية، بتصميم داكن وزجاجي، تتصدره مدارات متحدة المركز حول شعار الشركة تدور فيها المنتجات والتقنيات وتخرج من كل منها خطوط ونقاط مضيئة يتغيّر لونها عند المرور عليها. يعرض المنتجات حسب القطاع، والخدمات للشركات، ونتائج اختبار نظام أمان، ولوحة نظام ERP، ومحادثة مساعد ذكي، ونموذج تواصل عبر واتساب. صفحة رئيسية لشركة تقنية على طريقة مواقع منصات الذكاء الاصطناعي.">
-<meta name="description" content="ساينترا شركة برمجيات سورية تطوّر التطبيقات وأنظمة الأعمال وحلول الذكاء الاصطناعي، ولديها 11 منتجًا خاصًا و10 أقسام متخصصة. من سوريا إلى العالم.">
+<meta name="claude:search" content="موقع شركة ساينترا للبرمجيات بالعربية، بتصميم داكن وزجاجي، تتصدره مدارات متحدة المركز حول شعار الشركة تدور فيها المشاريع والتقنيات وتخرج من كل منها خطوط ونقاط مضيئة يتغيّر لونها عند المرور عليها. يعرض المشاريع حسب القطاع، والخدمات للشركات، ونتائج اختبار نظام أمان، ولوحة نظام ERP، ومحادثة مساعد ذكي، ونموذج تواصل عبر واتساب. صفحة رئيسية لشركة تقنية على طريقة مواقع منصات الذكاء الاصطناعي.">
+<meta name="description" content="ساينترا شركة برمجيات سورية تطوّر التطبيقات وأنظمة الأعمال وحلول الذكاء الاصطناعي، ولديها 11 مشروعًا خاصًا و10 أقسام متخصصة. من سوريا إلى العالم.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -953,6 +953,16 @@ dialog.lbx::backdrop{background:rgba(2,6,16,.82)}
 const $ = id => document.getElementById(id);
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Only rewrite known built-in portfolio copy. Saved/custom text and merchandise descriptions remain intact.
+const projectCopy = new Map();
+const projectTerms = s => s.replace(/منتجاتنا/g, 'مشاريعنا').replace(/منتجاتها/g, 'مشاريعها').replace(/المنتجات/g, 'المشاريع').replace(/للمنتجات/g, 'للمشاريع').replace(/منتجات/g, 'مشاريع').replace(/المنتج/g, 'المشروع').replace(/منتجًا/g, 'مشروعًا').replace(/منتج/g, 'مشروع').replace(/\bProducts\b/g, 'Projects').replace(/\bProduct\b/g, 'Project').replace(/\bproducts\b/g, 'projects').replace(/\bproduct\b/g, 'project');
+for (const [ar, en] of Object.entries(window.__I18N || {})) {
+  if (/منتجات والخدمات النسائية|شركتك ومنتجاتها/.test(ar)) continue;
+  for (const text of [ar, en]) if (typeof text === 'string') { const renamed = projectTerms(text); if (renamed !== text) projectCopy.set(text, renamed); }
+}
+for (const s of ['صفحات المنتجات', 'تريد منتجًا مثله لعملك؟', 'تصفّح بقية منتجات ساينترا وقطاعاتها.']) projectCopy.set(s, projectTerms(s));
+const projectText = s => projectCopy.get(s) || String(s).replace(/^منتج · /, 'مشروع · ').replace(/^Product · /, 'Project · ');
+
 const P = [
   ['لاڤي','تطبيق جوال','كتالوج رقمي للمنتجات والخدمات النسائية، مع لوحة تحكم كاملة لإدارة المحتوى والإعلانات.','soon','قريبًا','trade'],
   ['خريطة سوريا','أندرويد','خريطة تعمل دون اتصال بالإنترنت، تضم أرقام الطوارئ وإرشادات السلامة على الطرق والمحالّ المسجّلة.','live','متاح الآن','move'],
@@ -983,7 +993,8 @@ const CONTENT = window.SAINTRA_CONTENT || null;
 const WA = () => String((CONTENT && CONTENT.settings && CONTENT.settings.whatsapp) || '963997778636').replace(/\D/g, '') || '963997778636';
 if (CONTENT) {
   const STL = { live: 'متاح الآن', prep: 'قيد التجهيز', dev: 'قيد التطوير', soon: 'قريبًا', later: 'لاحقًا' };
-  if (Array.isArray(CONTENT.products) && CONTENT.products.length) { P.length = 0; CONTENT.products.forEach(p => P.push([p.name, p.kind || '', p.desc || '', p.status || 'dev', STL[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || ''])); }
+  const projects = Array.isArray(CONTENT.projects) ? CONTENT.projects : CONTENT.products;
+  if (Array.isArray(projects) && projects.length) { P.length = 0; projects.forEach(p => P.push([p.name, p.kind || '', p.desc || '', p.status || 'dev', STL[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || ''])); }
   if (Array.isArray(CONTENT.services) && CONTENT.services.length) { const old = SVC.slice(); SVC.length = 0; CONTENT.services.forEach((x, i) => { const o = old.find(y => y[0] === x.orig) || old[i % old.length]; SVC.push([x.name, x.desc || '', o[2]]); }); }
   if (Array.isArray(CONTENT.departments) && CONTENT.departments.length) { DEPTS.length = 0; CONTENT.departments.forEach(d => DEPTS.push(d)); }
   const PGD = window.__PGDATA;
@@ -1061,16 +1072,16 @@ function drawPager(total) {
     `<span class="pgn" dir="ltr" aria-live="polite" aria-label="${en ? 'Page ' + page + ' of ' + n : 'الصفحة ' + dg(page) + ' من ' + dg(n)}"><span class="pgc">${dg(page)}</span> / ${dg(n)}</span>` +
     `<button type="button" data-pg="${page + 1}" ${page === n ? 'disabled' : ''} aria-label="${en ? 'Next page' : 'الصفحة التالية'}">${en ? R : L}</button>`;
 }
-function drawProds() {
+function drawProjects() {
   const list = P.filter(p => cat === 'all' || p[5] === cat), pp = perPage(), n = Math.max(1, Math.ceil(list.length / pp));
   if (page > n) page = n;
   drawPager(list.length);
   $('prods').innerHTML = list.slice((page - 1) * pp, page * pp).map(p => `<article class="card prod" data-slug="${p[8]}">${icoHTML(p)}<div><h3>${p[0]}</h3><span class="k">${p[1]}</span></div><span class="st ${p[3]}">${p[4]}</span><p class="clamp3">${p[2]}</p><div class="pacts"><button type="button" class="addc" data-add="${p[0]}" data-kind="منتج · ${p[1]}">أضف إلى السلة</button><a class="pdl" href="#/p/${p[8]}">عرض التفاصيل<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a></div></article>`).join('');
 }
-$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cat = b.dataset.k; page = 1; drawTabs(); drawProds(); });
-$('pager').addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; page = +b.dataset.pg; drawProds(); const t = $('tabs'); if (t.getBoundingClientRect().top < 0) t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); });
-PMQ.addEventListener('change', () => { page = 1; drawProds(); });
-drawTabs(); drawProds();
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cat = b.dataset.k; page = 1; drawTabs(); drawProjects(); });
+$('pager').addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; page = +b.dataset.pg; drawProjects(); const t = $('tabs'); if (t.getBoundingClientRect().top < 0) t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); });
+PMQ.addEventListener('change', () => { page = 1; drawProjects(); });
+drawTabs(); drawProjects();
 
 /* الأقسام والخدمات والمستثمرون */
 $('depts').innerHTML = DEPTS.map(d => `<li>${d}</li>`).join('');
@@ -1563,8 +1574,8 @@ const R = {
  products(p) {
   const cats = CATS.filter(c => c[0] !== 'all');
   return hero(p, null) + `<section class="sec"><div class="wrap lay"><nav class="side" aria-label="${esc(p.side)}">${cats.map((c, i) => `<a href="#cat-${c[0]}" class="${i ? '' : 'on'}" data-spy="${c[0]}">${esc(c[1])}</a>`).join('')}</nav><div>${cats.map((c, ci) => { const ps = P.filter(x => x[5] === c[0]), cnt = `<small>${ps.length} ${ps.length > 2 ? 'منتجات' : 'منتج'}</small>`;
-    const head = PRODUCTS_ACC ? `<h2><button type="button" class="cath" id="cath-${c[0]}" aria-expanded="${ci === 0}" aria-controls="catp-${c[0]}"><span>${esc(c[1])}</span>${cnt}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>` : `<h2>${esc(c[1])}${cnt}</h2>`;
-    return `<div class="cat${PRODUCTS_ACC ? ' acc1' + (ci === 0 ? ' open' : '') : ''}" id="cat-${c[0]}">${head}${PRODUCTS_ACC ? `<div class="catp" id="catp-${c[0]}" role="region" aria-labelledby="cath-${c[0]}"><div class="catin"${ci === 0 ? '' : ' inert'}>` : ''}<div class="prl rv">${ps.map(x => `<div class="pr" data-slug="${esc(x[8])}"><span class="ic">${esc(ini(x[0]))}</span><div><h3>${esc(x[0])}<small>${esc(x[1])}</small></h3><p class="clamp3">${esc(x[2])}</p></div><span class="st ${x[3]}">${esc(x[4])}</span><div class="pacts sm"><button type="button" class="addc sm" data-add="${esc(x[0])}" data-kind="منتج · ${esc(x[1])}">أضف</button><a class="pdl sm" href="#/p/${esc(x[8])}">التفاصيل</a></div></div>`).join('')}</div>${PRODUCTS_ACC ? '</div></div>' : ''}</div>`; }).join('')}</div></div></section>` +
+    const head = PROJECTS_ACC ? `<h2><button type="button" class="cath" id="cath-${c[0]}" aria-expanded="${ci === 0}" aria-controls="catp-${c[0]}"><span>${esc(c[1])}</span>${cnt}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>` : `<h2>${esc(c[1])}${cnt}</h2>`;
+    return `<div class="cat${PROJECTS_ACC ? ' acc1' + (ci === 0 ? ' open' : '') : ''}" id="cat-${c[0]}">${head}${PROJECTS_ACC ? `<div class="catp" id="catp-${c[0]}" role="region" aria-labelledby="cath-${c[0]}"><div class="catin"${ci === 0 ? '' : ' inert'}>` : ''}<div class="prl rv">${ps.map(x => `<div class="pr" data-slug="${esc(x[8])}"><span class="ic">${esc(ini(x[0]))}</span><div><h3>${esc(x[0])}<small>${esc(x[1])}</small></h3><p class="clamp3">${esc(x[2])}</p></div><span class="st ${x[3]}">${esc(x[4])}</span><div class="pacts sm"><button type="button" class="addc sm" data-add="${esc(x[0])}" data-kind="منتج · ${esc(x[1])}">أضف</button><a class="pdl sm" href="#/p/${esc(x[8])}">التفاصيل</a></div></div>`).join('')}</div>${PROJECTS_ACC ? '</div></div>' : ''}</div>`; }).join('')}</div></div></section>` +
    endCards({ end: ['تريد منتجًا مثلها لعملك؟', 'نبني لك تطبيقًا أو منصة بالخبرة نفسها.'] }, ['تابع تقدّم المنتجات', 'اعرف أين وصل كل منتج اليوم.', '#/roadmap', 'خارطة الطريق']).replace(/class="pc rv"/g, 'class="pc rv rise"');
  },
  roadmap(p) {
@@ -1717,9 +1728,9 @@ function globeCanvas(cv) {
   raf = requestAnimationFrame(fr);
 }
 /* خلفية صفحة المنتجات: شبكة ذرّات. للرجوع للخطوط القديمة غيّر القيمة إلى 'lines' */
-const PRODUCTS_BG = 'atoms';
+const PROJECTS_BG = 'atoms';
 /* قطاعات صفحة المنتجات كأكورديون (يفتح قطاع واحد فقط). للرجوع للعرض السابق غيّر القيمة إلى false */
-const PRODUCTS_ACC = true;
+const PROJECTS_ACC = true;
 function openCat(id) { const cats = page.querySelectorAll('.cat.acc1'); if (!cats.length) return false;
   cats.forEach(c => { const on = c.id === 'cat-' + id; c.classList.toggle('open', on); const b = c.querySelector('.cath'); if (b) b.setAttribute('aria-expanded', on); const inn = c.querySelector('.catin'); if (inn) inn.inert = !on; if (on) c.querySelectorAll('.rv').forEach(r => r.classList.add('in')); });
   page.querySelectorAll('[data-spy]').forEach(a => a.classList.toggle('on', a.dataset.spy === id)); return true; }
@@ -1800,7 +1811,7 @@ function lightbox(list, i) {
   function show() { const img = d.querySelector('img'); img.src = LBX.list[LBX.i]; d.querySelector('.cnt').textContent = (LBX.i + 1) + ' / ' + LBX.list.length; d.querySelectorAll('.lb.prev,.lb.next').forEach(b => b.hidden = LBX.list.length < 2); }
   LBX = { list, i }; show(); if (!d.open) d.showModal();
 }
-function productPage(sl, push) {
+function projectPage(sl, push) {
   const x = pBySlug(sl); if (!x) return go('products', push);
   const d = x[7] || {}, L = d.links || {}, gal = (d.gallery || []).filter(Boolean).map(mediaUrl), tech = Array.isArray(d.tech) ? d.tech : [];
   const long = String(d.long || '').trim() || x[2], cat = (CATS.find(c => c[0] === x[5]) || [, ''])[1];
@@ -1827,11 +1838,11 @@ document.addEventListener('click', e => { const c = e.target.closest('.prod[data
 /* التنقل */
 const navMark = id => document.querySelectorAll('.links a,.drawer a').forEach(a => { const on = a.getAttribute('href') === '#/' + id; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
 function go(id, push) {
-  if (id && id.startsWith('p/')) return productPage(decodeURIComponent(id.slice(2)), push);
+  if (id && id.startsWith('p/')) return projectPage(decodeURIComponent(id.slice(2)), push);
   const p = byId[id];
   if (!p) { page.hidden = true; page.innerHTML = ''; home.hidden = false; cancelAnimationFrame(raf); navMark(''); document.title = 'ساينترا · مدار'; return; }
   home.hidden = true; page.hidden = false; page.innerHTML = R[id](p); navMark(id);
-  if (id === 'products' && PRODUCTS_BG === 'atoms') { const ph = page.querySelector('.pg-hero'); if (ph) ph.classList.add('atoms'); }
+  if (id === 'products' && PROJECTS_BG === 'atoms') { const ph = page.querySelector('.pg-hero'); if (ph) ph.classList.add('atoms'); }
   document.title = p.nav + ' · ساينترا';
   if (push) { try { history.pushState(null, '', '#/' + id); } catch (e) {} }
   try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch (e) {} animate();
@@ -1878,7 +1889,7 @@ window.__go = go;
     const n = items.reduce((a, b) => a + b.q, 0);
     $('cartN').textContent = n; $('cartN').hidden = !n; $('cartCount').textContent = n;
     $('cartEmpty').hidden = !!items.length; $('cartFoot').hidden = !items.length;
-    $('cartList').innerHTML = items.map((it, i) => `<li><span class="ci">${esc2(ini2(it.n))}</span><div><b>${esc2(it.n)}</b><small>${esc2(it.k)}</small></div><div class="qty"><button type="button" data-q="${i}" data-d="1" aria-label="زيادة">+</button><span>${it.q}</span><button type="button" data-q="${i}" data-d="-1" aria-label="إنقاص">−</button></div><button type="button" class="crm" data-rm="${i}">إزالة</button></li>`).join('');
+    $('cartList').innerHTML = items.map((it, i) => `<li><span class="ci">${esc2(ini2(it.n))}</span><div><b>${esc2(it.n)}</b><small>${esc2(projectText(it.k))}</small></div><div class="qty"><button type="button" data-q="${i}" data-d="1" aria-label="زيادة">+</button><span>${it.q}</span><button type="button" data-q="${i}" data-d="-1" aria-label="إنقاص">−</button></div><button type="button" class="crm" data-rm="${i}">إزالة</button></li>`).join('');
     const en = window.__isEN && window.__isEN(), T = s => en ? window.__tx(s) : s;
     const msg = (en ? 'Hello Saintra, I would like a quote for the following:\n' : 'مرحبًا ساينترا، أرغب بعرض سعر للعناصر التالية:\n') + items.map(it => `- ${T(it.n)} (${T(it.k)})${it.q > 1 ? ' × ' + it.q : ''}`).join('\n') + (en ? '\nThank you.' : '\nشكرًا.');
     $('cartSend').href = 'https://wa.me/' + WA() + '?text=' + encodeURIComponent(msg);
@@ -1933,15 +1944,14 @@ window.__go = go;
 (() => {
   const D = window.__I18N || {}, root = document.documentElement, AR = /[\u0600-\u06FF]/;
   const isEN = () => root.lang === 'en';
-  const PAT = [[/^“?أُضيف «(.+)» إلى السلة”?$/, m => `“${tx(m[1])}” added to your cart`], [/^(\d+) منتجات$/, m => m[1] + ' products'], [/^(\d+) منتج$/, m => m[1] + (m[1] === '1' ? ' product' : ' products')]];
+  const PAT = [[/^“?أُضيف «(.+)» إلى السلة”?$/, m => `“${tx(m[1])}” added to your cart`], [/^(\d+) منتجات$/, m => m[1] + ' projects'], [/^(\d+) منتج$/, m => m[1] + (m[1] === '1' ? ' project' : ' projects')]];
   const AROV = (window.SAINTRA_CONTENT && window.SAINTRA_CONTENT.ar) || {}, hasAR = Object.keys(AROV).length > 0;
-  const tr = s => isEN() ? tx(AROV[String(s).trim()] || s) : (AROV[String(s).trim()] || null);
+  const tr = s => { const original = String(s).trim(), v = AROV[original] || original, result = projectText(isEN() ? (tx(v) || v) : v); return result === original ? null : result; };
   function tx(s) { const k = String(s).trim(); if (D[k]) return D[k]; for (const [re, f] of PAT) { const m = k.match(re); if (m) return f(m); }
     if (k.includes(' · ')) { const parts = k.split(' · ').map(x => D[x.trim()] || x); if (!parts.some(x => AR.test(x))) return parts.join(' · '); } return null; }
-  window.__tx = s => tx(s) || s; window.__isEN = isEN;
+  window.__tx = s => projectText(tx(s) || s); window.__isEN = isEN;
   const orig = new Map(), attrs = new Map(), ATTR = ['placeholder', 'aria-label', 'title', 'alt'];
   function walk(node) {
-    if (!isEN() && !hasAR) return;
     const el = node.nodeType === 1 ? node : node.parentElement; if (!el) return;
     if (node.nodeType === 3) { doText(node); return; }
     const tw = document.createTreeWalker(node, 4); let n; while ((n = tw.nextNode())) doText(n);
@@ -1968,18 +1978,19 @@ window.__go = go;
   let mo;
   function apply() {
     const en = isEN(); root.dir = en ? 'ltr' : 'rtl';
+    orig.forEach((v, n) => { n.data = v; }); orig.clear(); attrs.forEach((m, e) => Object.entries(m).forEach(([a, v]) => e.setAttribute(a, v))); attrs.clear();
     if (en) { walk(document.body); initials(); document.title = tx(document.title) || document.title; }
-    else { orig.forEach((v, n) => { n.data = v; }); orig.clear(); attrs.forEach((m, e) => Object.entries(m).forEach(([a, v]) => e.setAttribute(a, v))); attrs.clear();
+    else {
       document.title = document.title.replace(/^(.*) · Saintra$/, (m, a) => (Object.keys(D).find(k => D[k] === a) || a) + ' · ساينترا').replace('Saintra · Madar', 'ساينترا · مدار');
-      if (hasAR) walk(document.body); }
+      walk(document.body); }
     orbNames(en);
     const b = document.getElementById('langBtn'); if (b) { b.textContent = en ? 'AR' : 'EN'; b.setAttribute('aria-label', en ? 'العربية' : 'English'); b.lang = en ? 'ar' : 'en'; }
     dispatchEvent(new Event('resize'));
   }
-  mo = new MutationObserver(ms => { if (!isEN() && !hasAR) return; ms.forEach(m => m.addedNodes.forEach(n => walk(n))); initials(); });
+  mo = new MutationObserver(ms => { ms.forEach(m => m.addedNodes.forEach(n => walk(n))); initials(); });
   mo.observe(document.body, { childList: true, subtree: true });
   document.getElementById('langBtn').addEventListener('click', () => { root.lang = isEN() ? 'ar' : 'en'; try { localStorage.setItem('saintra-lang', root.lang); } catch (e) {} apply(); });
-  if (isEN() || hasAR) apply();
+  apply();
 })();
 
 }

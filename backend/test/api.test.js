@@ -30,7 +30,8 @@ after(() => { server.close(); rmSync(site, { recursive: true, force: true }); })
 
 test('الصحة والبيانات الأصلية', async () => {
   assert.equal((await req('GET', '/api/health')).data.ok, true);
-  const p = await req('GET', '/api/products'); assert.equal(p.data.items.length, 11); assert.ok(p.data.items[0].name_en);
+  const p = await req('GET', '/api/projects'); assert.equal(p.data.items.length, 11); assert.ok(p.data.items[0].name_en);
+  assert.deepEqual((await req('GET', '/api/products')).data, p.data);
   assert.equal((await req('GET', '/api/services')).data.items.length, 6);
 });
 
@@ -42,13 +43,14 @@ test('الدخول', async () => {
   assert.equal((await req('GET', '/api/admin/orders', undefined, { Authorization: 'Bearer abc.def.ghi' })).status, 401);
 });
 
-test('المنتجات: إضافة وتعديل وحذف', async () => {
-  const c = await req('POST', '/api/admin/products', { name: 'منتج تجريبي', name_en: 'Test product', status: 'soon', cat: 'trade', desc: 'وصف' });
+test('المشاريع: إضافة وتعديل وحذف مع توافق المسارات القديمة', async () => {
+  const c = await req('POST', '/api/admin/projects', { name: 'مشروع تجريبي', name_en: 'Test project', status: 'soon', cat: 'trade', desc: 'وصف' });
   assert.equal(c.status, 200); const id = c.data.item.id;
   assert.equal((await req('POST', '/api/admin/products', { name: '' })).status, 422);
   assert.equal((await req('POST', '/api/admin/products', { name: 'x', status: 'nope' })).status, 422);
-  const u = await req('PUT', '/api/admin/products/' + id, { name: 'منتج معدّل', name_en: 'Edited', status: 'live', cat: 'trade' }); assert.equal(u.data.item.status, 'live');
-  assert.equal((await req('DELETE', '/api/admin/products/' + id)).status, 200);
+  const u = await req('PUT', '/api/admin/products/' + id, { name: 'مشروع معدّل', name_en: 'Edited', status: 'live', cat: 'trade' }); assert.equal(u.data.item.status, 'live');
+  assert.equal((await req('GET', '/api/admin/projects')).data.items.find(x => x.id === id).name, 'مشروع معدّل');
+  assert.equal((await req('DELETE', '/api/admin/projects/' + id)).status, 200);
   assert.equal((await req('DELETE', '/api/admin/products/' + id)).status, 404);
 });
 
@@ -70,7 +72,7 @@ test('المحتوى: الحفظ من اللوحة ويظهر في content.js', 
   const put = await req('PUT', '/api/admin/content', { texts: { 'نبني المستقبل الرقمي لسوريا': { ar: 'نبني مستقبلًا رقميًا', en: 'We build a digital future' } }, nums: { 'home:0': '12' }, settings: { phone: '+963 900 000 000', facebook: 'https://facebook.com/saintra' } });
   assert.equal(put.status, 200);
   assert.equal((await req('PUT', '/api/admin/content', { settings: { facebook: 'javascript:alert(1)' } })).status, 422);
-  const c = await req('GET', '/api/content'); assert.equal(c.data.ar['نبني المستقبل الرقمي لسوريا'], 'نبني مستقبلًا رقميًا'); assert.equal(c.data.i18n['نبني مستقبلًا رقميًا'], 'We build a digital future'); assert.equal(c.data.nums['home:0'], '12'); assert.equal(c.data.products.length, 11); assert.ok(c.data.settings.apiUrl.startsWith('http://'));
+  const c = await req('GET', '/api/content'); assert.equal(c.data.ar['نبني المستقبل الرقمي لسوريا'], 'نبني مستقبلًا رقميًا'); assert.equal(c.data.i18n['نبني مستقبلًا رقميًا'], 'We build a digital future'); assert.equal(c.data.nums['home:0'], '12'); assert.equal(c.data.projects.length, 11); assert.deepEqual(c.data.products, c.data.projects); assert.ok(c.data.settings.apiUrl.startsWith('http://'));
   const js = await req('GET', '/content.js'); assert.match(js.data, /^\/\*.*\*\/\nwindow\.SAINTRA_CONTENT = /); assert.match(js.headers.get('content-type'), /javascript/);
 });
 

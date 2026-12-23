@@ -5,14 +5,14 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve, extname, sep } from 'node:path';
 import { hashPassword, verifyPassword, signToken, verifyToken } from './auth.js';
 import { rateLimiter } from './ratelimit.js';
-import { orderInput, orderPatch, productInput, serviceInput, contentInput, ORDER_STATUS } from './validate.js';
+import { orderInput, orderPatch, projectInput, serviceInput, contentInput, ORDER_STATUS } from './validate.js';
 import { buildContent } from './content.js';
 import { readMultipart } from './multipart.js';
 import { checkFile, fileStore, MAX_FILE } from './files.js';
 import { sendMail, smtpConfigured, EMAIL_RE } from './mail.js';
 
 // صلاحيات المشرفين. السوبر أدمن يملكها كلها، ويضيف المشرفين ويحدد صلاحياتهم.
-export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', products: 'المنتجات وشعاراتها', settings: 'الإعدادات' };
+export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', settings: 'الإعدادات' };
 
 const now = () => new Date().toISOString();
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -20,9 +20,10 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 
 const parseJ = (t, d) => { try { return JSON.parse(t || '') || d; } catch { return d; } };
-const rowProduct = r => r && ({ id: r.id, logo: r.logo || '', details: parseJ(r.details, {}), name: r.name, name_en: r.name_en, kind: r.kind, kind_en: r.kind_en, desc: r.description, desc_en: r.description_en, status: r.status, cat: r.cat, price: r.price, sort: r.sort, updated_at: r.updated_at });
+const rowProject = r => r && ({ id: r.id, logo: r.logo || '', details: parseJ(r.details, {}), name: r.name, name_en: r.name_en, kind: r.kind, kind_en: r.kind_en, desc: r.description, desc_en: r.description_en, status: r.status, cat: r.cat, price: r.price, sort: r.sort, updated_at: r.updated_at });
 const rowService = r => r && ({ id: r.id, orig: r.orig, name: r.name, name_en: r.name_en, desc: r.description, desc_en: r.description_en, price: r.price, sort: r.sort, updated_at: r.updated_at });
-const rowUser = r => r && ({ id: r.id, username: r.username, display_name: r.display_name || '', role: r.role, perms: r.role === 'super' ? Object.keys(PERMS) : JSON.parse(r.perms || '[]'), active: !!r.active, created_at: r.created_at, last_login_at: r.last_login_at });
+const permissionAliases = perms => { const p = new Set(perms); if (p.has('products') || p.has('projects')) { p.add('projects'); p.add('products'); } return [...p]; };
+const rowUser = r => r && ({ id: r.id, username: r.username, display_name: r.display_name || '', role: r.role, perms: permissionAliases(r.role === 'super' ? Object.keys(PERMS) : JSON.parse(r.perms || '[]')), active: !!r.active, created_at: r.created_at, last_login_at: r.last_login_at });
 const rowThread = r => r && ({ id: r.id, name: r.name, email: r.email, phone: r.phone, service: r.service, lang: r.lang, unread: !!r.unread, starred: !!r.starred, last_text: r.last_text, last_from: r.last_from, created_at: r.created_at, updated_at: r.updated_at });
 const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error, created_at: r.created_at });
 const rowOrder = r => r && ({ id: String(r.id), number: r.id, customer: r.customer, phone: r.phone, notes: r.notes, items: JSON.parse(r.items || '[]'), status: r.status, source: r.source, lang: r.lang, created_at: r.created_at, updated_at: r.updated_at });
@@ -41,7 +42,7 @@ export function createApp({ db, config }) {
 
   const getDoc = () => { const r = db.get("SELECT value FROM content WHERE key = 'site'"); return r ? JSON.parse(r.value) : {}; };
   const putDoc = d => db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify(d), now());
-  const products = () => db.all('SELECT * FROM products ORDER BY sort, created_at').map(rowProduct);
+  const projects = () => db.all('SELECT * FROM projects ORDER BY sort, created_at').map(rowProject);
   const services = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(rowService);
 
   function ip(req) {
@@ -86,10 +87,10 @@ export function createApp({ db, config }) {
   const on = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '/?$'), fn });
 
   on('GET', '/api/health', () => ({ ok: true, time: now() }));
-  on('GET', '/api/products', () => ({ items: products().map(({ sort, updated_at, ...p }) => p) }));
+  for (const path of ['/api/projects', '/api/products']) on('GET', path, () => ({ items: projects().map(({ sort, updated_at, ...p }) => p) }));
   on('GET', '/api/services', () => ({ items: services().map(({ sort, updated_at, ...s }) => s) }));
-  on('GET', '/api/content', req => buildContent(getDoc(), products(), services(), { apiUrl: apiUrlFor(req) }));
-  on('GET', '/content.js', (req, res) => { send(res, 200, '/* محتوى موقع ساينترا من الخادم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(getDoc(), products(), services(), { apiUrl: apiUrlFor(req) })) + ';\n', { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); });
+  on('GET', '/api/content', req => buildContent(getDoc(), projects(), services(), { apiUrl: apiUrlFor(req) }));
+  on('GET', '/content.js', (req, res) => { send(res, 200, '/* محتوى موقع ساينترا من الخادم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(getDoc(), projects(), services(), { apiUrl: apiUrlFor(req) })) + ';\n', { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); });
 
   on('POST', '/api/orders', async (req, res) => {
     const lim = orderLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'طلبات كثيرة. حاول بعد قليل.', { 'Retry-After': String(lim.retryAfter) });
@@ -125,10 +126,10 @@ export function createApp({ db, config }) {
     const old = getDoc(); if (v.settings) v.settings = { ...(old.settings || {}), ...v.settings };
     const d = { ...old, ...v }; putDoc(d); return { content: d }; });
 
-  for (const [name, table, input, row] of [['products', 'products', productInput, rowProduct], ['services', 'services', serviceInput, rowService]]) {
-    const perm = table === 'products' ? 'products' : 'content';
-    const cols = table === 'products' ? ['logo', 'name', 'name_en', 'kind', 'kind_en', 'description', 'description_en', 'status', 'cat', 'price', 'details'] : ['orig', 'name', 'name_en', 'description', 'description_en', 'price'];
-    on('GET', `/api/admin/${name}`, req => { auth(req); return { items: table === 'products' ? products() : services() }; });
+  for (const [name, table, input, row] of [['projects', 'projects', projectInput, rowProject], ['products', 'projects', projectInput, rowProject], ['services', 'services', serviceInput, rowService]]) {
+    const perm = table === 'projects' ? 'projects' : 'content';
+    const cols = table === 'projects' ? ['logo', 'name', 'name_en', 'kind', 'kind_en', 'description', 'description_en', 'status', 'cat', 'price', 'details'] : ['orig', 'name', 'name_en', 'description', 'description_en', 'price'];
+    on('GET', `/api/admin/${name}`, req => { auth(req); return { items: table === 'projects' ? projects() : services() }; });
     on('POST', `/api/admin/${name}`, async req => { auth(req, perm); const b = await body(req, 8 * 1024 * 1024), v = check(input(b)), id = randomUUID(), t = now();
       const sort = (db.get(`SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM ${table}`) || {}).s || 1;
       db.run(`INSERT INTO ${table} (id, ${cols.join(', ')}, sort, created_at, updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?, ?, ?)`, id, ...cols.map(c => v[c]), sort, t, t);
@@ -226,7 +227,7 @@ export function createApp({ db, config }) {
   on('GET', '/api/admin/files/:id', (req, res, p) => { auth(req, 'messages'); const f = fileRow(p.id), data = f && store.read(f.id); if (!data) throw new HttpError(404, 'الملف غير موجود');
     res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': data.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }); res.end(data); });
   // ===== صور المنتجات العامة (معرض الصور) =====
-  on('POST', '/api/admin/media', async req => { auth(req, 'products');
+  on('POST', '/api/admin/media', async req => { auth(req, 'projects');
     const { files } = await form(req, 5 * 1024 * 1024 + 64 * 1024); const f0 = files[0];
     if (!f0 || files.length > 1) throw new HttpError(422, 'أرسل صورة واحدة');
     const f = check(checkFile(f0)); if (!/^image\/(png|jpeg|webp)$/.test(f.mime)) throw new HttpError(422, 'الصورة يجب أن تكون PNG أو JPG أو WebP');
@@ -238,7 +239,7 @@ export function createApp({ db, config }) {
   on('GET', '/api/admin/mail', req => { auth(req, 'messages'); return { ready: mailReady(), from: mailFrom().from, fromName: mailFrom().fromName, server: !!smtp.host }; });
 
   // ===== المشرفون (للسوبر أدمن فقط) =====
-  const permsIn = list => { if (!Array.isArray(list)) throw new HttpError(422, 'الصلاحيات غير صالحة'); const bad = list.filter(x => !PERMS[x]); if (bad.length) throw new HttpError(422, 'صلاحية غير معروفة: ' + bad.join('، ')); return [...new Set(list)]; };
+  const permsIn = list => { if (!Array.isArray(list)) throw new HttpError(422, 'الصلاحيات غير صالحة'); list = list.map(x => x === 'products' ? 'projects' : x); const bad = list.filter(x => !PERMS[x]); if (bad.length) throw new HttpError(422, 'صلاحية غير معروفة: ' + bad.join('، ')); return [...new Set(list)]; };
   on('GET', '/api/admin/users', req => { auth(req, 'super'); return { items: db.all('SELECT * FROM users ORDER BY id').map(rowUser), perms: PERMS }; });
   on('POST', '/api/admin/users', async req => { auth(req, 'super'); const b = await body(req, 8192);
     const username = s1(b.username), pw = String(b.password || ''), dn = s1(b.display_name);
@@ -303,14 +304,14 @@ export function bootstrap(db, { adminUser, adminPass, seed }) {
       db.run('INSERT INTO users (username, password_hash, created_at, role) VALUES (?, ?, ?, ?)', adminUser, hashPassword(adminPass), now(), 'super'); notes.push('أُنشئ حساب السوبر أدمن: ' + adminUser);
     } else notes.push('لا يوجد مستخدم بعد. ضع ADMIN_USERNAME وADMIN_PASSWORD في ملف .env ثم أعد التشغيل.');
   }
-  if (seed && !db.get('SELECT id FROM products LIMIT 1') && !db.get('SELECT id FROM services LIMIT 1')) {
+  if (seed && !db.get('SELECT id FROM projects LIMIT 1') && !db.get('SELECT id FROM services LIMIT 1')) {
     db.tx(() => {
       const t = now();
-      (seed.products || []).forEach((p, i) => db.run('INSERT INTO products (id, logo, name, name_en, kind, kind_en, description, description_en, status, cat, price, sort, created_at, updated_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', randomUUID(), p.logo || '', p.name, p.name_en || '', p.kind || '', p.kind_en || '', p.desc || '', p.desc_en || '', p.status || 'dev', p.cat || 'trade', p.price || '', i + 1, t, t, JSON.stringify(p.details || {})));
+      (seed.projects || seed.products || []).forEach((p, i) => db.run('INSERT INTO projects (id, logo, name, name_en, kind, kind_en, description, description_en, status, cat, price, sort, created_at, updated_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', randomUUID(), p.logo || '', p.name, p.name_en || '', p.kind || '', p.kind_en || '', p.desc || '', p.desc_en || '', p.status || 'dev', p.cat || 'trade', p.price || '', i + 1, t, t, JSON.stringify(p.details || {})));
       (seed.services || []).forEach((s, i) => db.run('INSERT INTO services (id, orig, name, name_en, description, description_en, price, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', randomUUID(), s.orig || s.name, s.name, s.name_en || '', s.desc || '', s.desc_en || '', s.price || '', i + 1, t, t));
       if (seed.content && !db.get("SELECT key FROM content WHERE key = 'site'")) db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?)", JSON.stringify(seed.content), t);
     });
-    notes.push('أُضيفت منتجات الموقع وخدماته الأصلية');
+    notes.push('أُضيفت مشاريع الموقع وخدماته الأصلية');
   }
   return notes;
 }
