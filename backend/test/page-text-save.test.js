@@ -146,6 +146,26 @@ test('confirmed hero content is rendered in Arabic and English', () => {
   ctx.restore(); ctx.document.documentElement.lang = 'en'; ctx.applyText(text); assert.equal(text.data, 'Edited title');
 });
 
+test('company vision is edited on About and keeps its bilingual content keys', () => {
+  const seed = JSON.parse(dashboard.match(/^const SEED = (.*);$/m)[1]);
+  const key = 'أسّسنا ساينترا عام 2026 بقناعة واضحة: أن سوريا قادرة على صناعة برمجياتها بأيدي أبنائها، وتقديمها للعالم بجودة تنافس.';
+  const home = seed.tabs.find(t => t.id === 'home'), about = seed.tabs.find(t => t.id === 'about');
+  assert.ok(!home.sections.some(s => s.fields.some(f => f.k === key)));
+  const section = about.sections.find(s => s.fields.some(f => f.k === key)); assert.ok(section);
+  for (const removed of ['فاضل كنجو', 'رئيس مجلس الإدارة', 'المنصب']) assert.ok(!section.fields.some(f => f.k === removed));
+  assert.match(site, /about\(p\)\s*\{[\s\S]*?<section class="sec" id="chair"/);
+  assert.doesNotMatch(site, /<div class="sig">|<span>المنصب<\/span>/);
+  const content = buildContent({ texts: { [key]: { ar: 'رؤية محفوظة', en: 'Saved vision' } } }, [], []);
+  const text = { nodeType: 3, data: key, parentElement: { tagName: 'P', closest: () => null } };
+  const ctx = { window: { __I18N: { ...content.i18n }, SAINTRA_CONTENT: content }, document: { documentElement: { lang: 'ar' } }, projectText: s => s };
+  const start = site.indexOf('  const D = window.__I18N || {}, root = document.documentElement');
+  const end = site.indexOf('  function initials() {', start);
+  vm.createContext(ctx);
+  vm.runInContext(site.slice(start, end) + '\nthis.applyText = doText; this.restore = () => { orig.forEach((v, n) => { n.data = v; }); orig.clear(); };', ctx);
+  ctx.applyText(text); assert.equal(text.data, 'رؤية محفوظة');
+  ctx.restore(); ctx.document.documentElement.lang = 'en'; ctx.applyText(text); assert.equal(text.data, 'Saved vision');
+});
+
 test('contact CTA content has independent defaults and bilingual saved values', () => {
   const key = 'home:contact-cta:button';
   const content = buildContent({ texts: { [key]: { ar: 'ابدأ مشروعك', en: 'Custom CTA' } } }, [], []);

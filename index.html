@@ -260,13 +260,10 @@ section.blk{padding-block:clamp(64px,9vw,120px)}
 @keyframes bl{50%{opacity:.25}}
 @keyframes pop{from{opacity:0;transform:translateY(6px)}}
 
-/* كلمة الرئيس */
+/* رؤية الشركة */
 .quote{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(24px,5vw,70px);align-items:center}
 .quote blockquote{margin:0;font:500 clamp(20px,2.2vw,26px)/1.7 "Readex Pro";color:var(--ink)}
 .quote blockquote p+p{margin-top:16px;color:var(--soft);font-size:.82em;font-family:"IBM Plex Sans Arabic"}
-.sig{margin-top:22px;display:flex;align-items:center;gap:12px}
-.sig b{font-family:"Readex Pro"}
-.sig span{color:var(--mute);font-size:14.5px}
 .facts{display:grid;gap:10px}
 .facts div{display:flex;justify-content:space-between;padding:14px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
 .facts span{color:var(--mute)}
@@ -810,23 +807,6 @@ dialog.lbx::backdrop{background:rgba(2,6,16,.82)}
     <div class="mock">
       <div class="mtop"><span>مساعد ساينترا</span><button type="button" class="btn sm" id="replay">أعد المحادثة</button></div>
       <div class="chat" id="chat" aria-live="polite"></div>
-    </div>
-  </div>
-</section>
-
-<section class="blk" id="chair" style="padding-top:0">
-  <div class="wrap quote">
-    <div>
-      <blockquote>
-        <p>أسّسنا ساينترا عام 2026 بقناعة واضحة: أن سوريا قادرة على صناعة برمجياتها بأيدي أبنائها، وتقديمها للعالم بجودة تنافس.</p>
-        <p>نعمل على مسارين متكاملين: منتجات نملكها ونطوّرها، وخدمات برمجية للشركات والمؤسسات. نخدم السوق السوري أولًا، ثم نتوسّع إلى المنطقة والعالم. ويمرّ كل منتج نطلقه بفريق كامل، لأن ثقة المستخدم بالخدمات الرقمية هي رأس مالنا الحقيقي.</p>
-      </blockquote>
-      <div class="sig"><div class="src" style="width:48px;height:48px"><img src="mark.png" alt="" style="width:30px"></div><div><b>فاضل كنجو</b><br><span>رئيس مجلس الإدارة</span></div></div>
-    </div>
-    <div class="facts">
-      <div><span>المنصب</span><b>رئيس مجلس الإدارة</b></div>
-      <div><span>التأسيس</span><b>2026</b></div>
-      <div><span>الرؤية</span><b>من سوريا إلى العالم</b></div>
     </div>
   </div>
 </section>
@@ -1485,7 +1465,7 @@ document.querySelectorAll('[data-n]').forEach(b => {
 })();
 
 /* لوحة البحث */
-const ITEMS = [["الخدمات", "صفحة", "/services"], ["للمؤسسات", "صفحة", "/enterprise"], ["المنتجات", "صفحة", "/projects"], ["خارطة الطريق", "صفحة", "/roadmap"], ["عن ساينترا", "صفحة", "/about"], ["انضم إلينا", "صفحة", "/careers"], ["التقنيات", "صفحة", "/tech"], ["الأسئلة الشائعة", "صفحة", "/faq"], ...P.map(p => [p[0], p[1], '#products']), ['خدماتنا', 'قسم', '#svcgrid'], ['الذكاء الاصطناعي', 'قسم', '#ai'], ['فريقنا', 'قسم', '#team'], ['كلمة رئيس مجلس الإدارة', 'قسم', '#chair'], ['المستثمرون والشركاء', 'قسم', '#investors'], ['ابدأ مشروعك', 'تواصل', '/contact']];
+const ITEMS = [["الخدمات", "صفحة", "/services"], ["للمؤسسات", "صفحة", "/enterprise"], ["المنتجات", "صفحة", "/projects"], ["خارطة الطريق", "صفحة", "/roadmap"], ["عن ساينترا", "صفحة", "/about"], ["انضم إلينا", "صفحة", "/careers"], ["التقنيات", "صفحة", "/tech"], ["الأسئلة الشائعة", "صفحة", "/faq"], ...P.map(p => [p[0], p[1], '#products']), ['خدماتنا', 'قسم', '#svcgrid'], ['الذكاء الاصطناعي', 'قسم', '#ai'], ['فريقنا', 'قسم', '#team'], ['الرؤية', 'قسم', '/about#chair'], ['المستثمرون والشركاء', 'قسم', '#investors'], ['ابدأ مشروعك', 'تواصل', '/contact']];
 let sel = 0;
 const drawPal = () => {
   const q = $('palIn').value.trim();
@@ -1572,6 +1552,7 @@ const R = {
  },
  about(p) {
   return hero(p, null, true).replace('class="pg-hero center"', 'class="pg-hero center globe" style="border-bottom:0"').replace('<canvas class="pgcv"></canvas>', '<canvas class="pgcv"></canvas><div class="gveil" aria-hidden="true"></div>') + statsSec('', p.stats).replace('class="sec"', 'class="sec" style="border-bottom:0"') +
+   `<section class="sec" id="chair" style="border-bottom:0"><div class="wrap quote"><blockquote><p>أسّسنا ساينترا عام 2026 بقناعة واضحة: أن سوريا قادرة على صناعة برمجياتها بأيدي أبنائها، وتقديمها للعالم بجودة تنافس.</p><p>نعمل على مسارين متكاملين: منتجات نملكها ونطوّرها، وخدمات برمجية للشركات والمؤسسات. نخدم السوق السوري أولًا، ثم نتوسّع إلى المنطقة والعالم. ويمرّ كل منتج نطلقه بفريق كامل، لأن ثقة المستخدم بالخدمات الرقمية هي رأس مالنا الحقيقي.</p></blockquote><div class="facts"><div><span>التأسيس</span><b>2026</b></div><div><span>الرؤية</span><b>من سوريا إلى العالم</b></div></div></div></section>` +
    `<section class="sec" style="border-bottom:0"><div class="wrap" style="text-align:center"><div class="eb rv" style="color:var(--blue2);font-weight:600">${esc(p.mission[0])}</div><h2 class="rv" style="margin-top:8px">${esc(p.mission[1])}</h2><p class="sub rv">${esc(p.mission[2])}</p><div class="g3">${p.values.map((v, i) => `<div class="pc rv" style="text-align:right;transition-delay:${i * .08}s"><h3>${svg(['eye', 'star', 'loop'][i])}${esc(v[0])}</h3><p>${esc(v[1])}</p></div>`).join('')}</div></div></section>` +
    `<section class="sec" style="border-bottom:0"><div class="wrap"><h2 class="rv">مساران، وفريق واحد</h2><div class="g2">${p.tracks.map((t, i) => `<div class="pc rv rise" style="transition-delay:${i * .1}s"><h3>${svg(i ? 'build' : 'star')}${esc(t[0])}</h3><p>${esc(t[1])}</p></div>`).join('')}</div></div></section>` +
    endCards(p, ['انضم إلى فريقنا', 'عشرة أقسام ترحّب بأصحاب الشغف والمهارة.', '/careers', 'انضم إلينا']).replace(/class="pc rv"/g, 'class="pc rv rise"');
@@ -1867,6 +1848,7 @@ document.addEventListener('click', e => {
   const h = a.getAttribute('href');
   const legacy = routes.fromLegacy(h);
   let url; try { url = new URL(h, location.href); } catch (e) { return; }
+  if (url.origin === location.origin && url.hash === '#chair' && (h === '#chair' || url.pathname === '/' || url.pathname === '/index.html')) { e.preventDefault(); e.stopImmediatePropagation(); closeNavigation(a); setRoute('about', '#chair'); lastLocation = ''; renderLocation(); return; }
   if (url.origin === location.origin && (url.hash === '#contact' || url.hash === '#/contact')) { e.preventDefault(); e.stopImmediatePropagation(); closeNavigation(a); setRoute('contact'); lastLocation = ''; renderLocation(); return; }
   const id = legacy || (url.origin === location.origin && routes.fromPath(url.pathname));
   const isHomeLink = url.origin === location.origin && (url.pathname === '/' || url.pathname === '/index.html') && !url.hash.startsWith('#/');
@@ -1884,6 +1866,7 @@ document.addEventListener('click', e => {
 }, true);
 function renderLocation() {
   if (lastLocation === location.href) return;
+  if ((location.pathname === '/' || location.pathname === '/index.html') && location.hash === '#chair') setRoute('about', '#chair', true);
   const legacy = location.hash === '#contact' ? 'contact' : routes.fromLegacy(location.hash), id = legacy || routes.fromPath(location.pathname);
   if (legacy && location.protocol !== 'file:') setRoute(legacy, '', true);
   go(id);

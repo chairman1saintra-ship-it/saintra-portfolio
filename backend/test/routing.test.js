@@ -19,7 +19,7 @@ function harness(initial) {
   const home = { hidden: false, contains: el => !!el.home }, page = { hidden: true, innerHTML: '', querySelector: () => null }, contactPage = { hidden: true };
   const element = (id, inHome = false) => elements[id] = { home: inHome, scrolled: 0, classList: { remove() {} }, setAttribute() {}, matches: () => false, focus() {}, scrollIntoView() { this.scrolled++; }, click() { this.clicked = true; } };
   for (const id of ['top', 'contact', 'products']) element(id, true);
-  for (const id of ['drawer', 'burger', 'lg-0', 'cat-trade']) element(id);
+  for (const id of ['drawer', 'burger', 'lg-0', 'cat-trade', 'chair']) element(id);
   const history = {
     pushState(_state, _title, url) { current = new URL(url, current).href; entries.splice(++index); entries.push(current); },
     replaceState(_state, _title, url) { current = new URL(url, current).href; entries[index] = current; }
@@ -101,4 +101,15 @@ test('contact links render the form without a reload and restore route history',
   const refresh = harness(h.location.href); assert.equal(refresh.contactPage.hidden, false); assert.equal(refresh.home.hidden, true); assert.equal(refresh.scrolls.at(-1).top, 0);
   h.click('/services'); assert.equal(h.contactPage.hidden, true); assert.equal(h.page.hidden, false);
   h.click('/contact'); assert.equal(h.contactPage.hidden, false); assert.equal(h.page.hidden, true); assert.equal(h.scrolls.at(-1).top, 0);
+});
+
+test('the moved company vision and legacy chair anchor open on About', () => {
+  const direct = harness('http://localhost:8787/#chair');
+  assert.equal(direct.location.pathname, '/about'); assert.equal(direct.location.hash, '#chair');
+  assert.equal(direct.page.innerHTML, 'about'); assert.equal(direct.elements.chair.scrolled, 1);
+  const h = harness('http://localhost:8787/services');
+  h.click('#chair'); assert.equal(h.location.pathname, '/about'); assert.equal(h.location.hash, '#chair');
+  assert.equal(h.page.innerHTML, 'about'); assert.equal(h.elements.chair.scrolled, 1);
+  h.move(-1); assert.equal(h.page.innerHTML, 'services');
+  h.move(1); assert.equal(h.page.innerHTML, 'about'); assert.equal(h.elements.chair.scrolled, 2);
 });
