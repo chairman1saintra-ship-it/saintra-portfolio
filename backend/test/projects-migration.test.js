@@ -19,11 +19,17 @@ test('existing project rows and administrator permissions survive the migration'
       'existing-id', 'اسم محفوظ', 'Saved name', 'logo', '{"long":"saved details"}', 'created', 'updated');
     db.run('INSERT INTO users (username, password_hash, created_at, role, perms) VALUES (?, ?, ?, ?, ?)',
       'existing-admin', 'hash', 'created', 'admin', '["products","messages"]');
+    db.run('INSERT INTO users (username, password_hash, created_at, role, perms) VALUES (?, ?, ?, ?, ?)',
+      'order-admin', 'hash', 'created', 'admin', '["orders","settings","messages"]');
+    db.run("INSERT INTO orders (customer, phone, items, created_at, updated_at) VALUES ('demo', '', '[]', 'created', 'updated')");
     const before = db.get('SELECT * FROM products WHERE id = ?', 'existing-id');
     const perms = db.get('SELECT perms FROM users WHERE username = ?', 'existing-admin').perms;
-    assert.deepEqual(migrate(db), ['004_rename_projects.sql', '005_applications.sql']);
+    assert.deepEqual(migrate(db), ['004_rename_projects.sql', '005_applications.sql', '006_remove_orders.sql']);
     assert.deepEqual(db.get('SELECT * FROM projects WHERE id = ?', 'existing-id'), before);
     assert.equal(db.get('SELECT perms FROM users WHERE username = ?', 'existing-admin').perms, perms);
+    assert.deepEqual(JSON.parse(db.get('SELECT perms FROM users WHERE username = ?', 'order-admin').perms), ['settings', 'messages']);
+    assert.equal(db.get("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'orders'"), undefined);
+    assert.deepEqual(db.all('PRAGMA foreign_key_check'), []);
     assert.deepEqual(migrate(db), []);
   } finally { db.close(); }
 });

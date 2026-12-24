@@ -1,50 +1,7 @@
 // التحقق من المدخلات. كل دالة ترجع { value } أو { error } برسالة عربية واضحة.
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v)).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
 export const PROJECT_STATUS = ['live', 'prep', 'dev', 'soon', 'later'];
-export const ORDER_STATUS = ['new', 'progress', 'done', 'cancel'];
 export const PHONE_RE = /^\+?[0-9 ()-]{7,20}$/;
-
-function items(list) {
-  if (!Array.isArray(list) || !list.length) return { error: 'السلة فارغة' };
-  if (list.length > 50) return { error: 'عدد العناصر كبير جدًا' };
-  const out = [];
-  for (const it of list) {
-    const name = str(it && it.name), kind = str(it && it.kind), qty = Number((it && it.qty) ?? 1);
-    if (!name || name.length > 160) return { error: 'اسم عنصر غير صالح' };
-    if (kind.length > 120) return { error: 'نوع عنصر غير صالح' };
-    if (!Number.isInteger(qty) || qty < 1 || qty > 99) return { error: 'الكمية بين 1 و99' };
-    out.push({ name, kind, qty });
-  }
-  return { value: out };
-}
-
-export function orderInput(b, { admin = false } = {}) {
-  b = b || {};
-  const customer = str(b.customer ?? b.name), phone = str(b.phone), notes = str(b.notes);
-  if (customer.length < 2 || customer.length > 80) return { error: 'اكتب الاسم الكامل' };
-  if (!admin || phone) { if (!PHONE_RE.test(phone)) return { error: 'رقم الهاتف غير صالح' }; }
-  if (notes.length > 500) return { error: 'الملاحظات أطول من 500 حرف' };
-  const it = items(b.items); if (it.error && !(admin && b.items === undefined)) return it;
-  const lang = b.lang === 'en' ? 'en' : 'ar';
-  const v = { customer, phone, notes, items: it.value || [], lang };
-  if (admin) {
-    if (b.status !== undefined) { if (!ORDER_STATUS.includes(b.status)) return { error: 'حالة غير معروفة' }; v.status = b.status; }
-    if (b.created_at) { const d = new Date(b.created_at); if (isNaN(d)) return { error: 'تاريخ غير صالح' }; v.created_at = d.toISOString(); }
-  }
-  return { value: v };
-}
-
-export function orderPatch(b) {
-  b = b || {}; const v = {};
-  if (b.status !== undefined) { if (!ORDER_STATUS.includes(b.status)) return { error: 'حالة غير معروفة' }; v.status = b.status; }
-  if (b.notes !== undefined) { const n = str(b.notes); if (n.length > 2000) return { error: 'الملاحظات طويلة' }; v.notes = n; }
-  if (b.customer !== undefined) { const c = str(b.customer); if (c.length < 2 || c.length > 80) return { error: 'اكتب الاسم الكامل' }; v.customer = c; }
-  if (b.phone !== undefined) { const p = str(b.phone); if (p && !PHONE_RE.test(p)) return { error: 'رقم الهاتف غير صالح' }; v.phone = p; }
-  if (b.items !== undefined) { const it = items(b.items); if (it.error) return it; v.items = it.value; }
-  if (b.created_at) { const d = new Date(b.created_at); if (!isNaN(d)) v.created_at = d.toISOString(); }
-  if (!Object.keys(v).length) return { error: 'لا يوجد ما يُحدَّث' };
-  return { value: v };
-}
 
 // صورة المعرض: صورة مرفوعة على الخادم (/media/…) أو رابط https أو صورة مضمّنة صغيرة (وضع المعاينة)
 const IMG_OK = u => /^\/media\/[a-f0-9-]{36}$/.test(u) || /^https:\/\/\S{1,500}$/.test(u) || (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u) && u.length <= 450000);

@@ -21,6 +21,26 @@ test('embedded classic scripts parse and static content retains both keys', () =
   assert.equal(context.window.SAINTRA_CONTENT.projects, context.window.SAINTRA_CONTENT.products);
 });
 
+test('retired cart controls are absent while contact and project links remain', () => {
+  assert.doesNotMatch(site, /id="cartBtn"|id="cartForm"|class="addc(?:\s|\")/);
+  assert.match(site, /id="form"/); assert.match(site, /\/api\/messages/); assert.match(site, /wa\.me\//); assert.match(site, /\/projects\//);
+  assert.doesNotMatch(dashboard, /\/api\/admin\/orders/);
+});
+
+test('retired browser cart cleanup preserves unrelated local settings', () => {
+  const code = site.match(/try \{ localStorage\.removeItem\('saintra-cart'\); \} catch \(e\) \{\}/)[0];
+  const values = new Map([['saintra-cart', 'old'], ['saintra-theme', 'pink'], ['other', 'keep']]);
+  vm.runInNewContext(code, { localStorage: { removeItem: key => values.delete(key) } });
+  assert.equal(values.has('saintra-cart'), false); assert.equal(values.get('saintra-theme'), 'pink'); assert.equal(values.get('other'), 'keep');
+});
+
+test('dashboard overview renders with unrelated data and no order collection', () => {
+  const start = dashboard.indexOf('function overview() {'), end = dashboard.indexOf('/* ===== قوائم البيانات ===== */', start);
+  const view = { innerHTML: '' }, context = { head() {}, $: () => view, STATUS: { live: 'Live', dev: 'Development' }, DB: { projects: [{ status: 'live' }], services: [{ price: '5' }], texts: {}, nums: {}, applications: [] } };
+  vm.runInNewContext(dashboard.slice(start, end) + '\nthis.overview = overview;', context); context.overview();
+  assert.match(view.innerHTML, /المشاريع/); assert.match(view.innerHTML, /الخدمات/); assert.doesNotMatch(view.innerHTML, /الطلبات/);
+});
+
 test('default portfolio terminology changes without rewriting custom or merchandise text', () => {
   const dict = site.match(/<script>(window\.__I18N=[\s\S]*?)<\/script>/)[1];
   const terms = site.match(/const projectCopy = new Map\(\);[\s\S]*?const projectText = s => [^\n]*/)[0];

@@ -34,7 +34,7 @@ function routes(initial) {
 
 test('all dashboard tabs have distinct clean paths', () => {
   const h = routes('http://localhost:8787/dashboard/');
-  const views = ['overview', 'messages', 'orders', 'projects', 'roadmap', 'services', 'departments', 'faq', 'applications', 'users', 'settings', ...seed.tabs.map(t => 'page:' + t.id)];
+  const views = ['overview', 'messages', 'projects', 'roadmap', 'services', 'departments', 'faq', 'applications', 'users', 'settings', ...seed.tabs.map(t => 'page:' + t.id)];
   const paths = views.map(v => h.context.path(v)); assert.equal(new Set(paths).size, views.length);
   for (let i = 0; i < views.length; i++) assert.equal(h.context.view(paths[i]), views[i], paths[i]);
   assert.equal(h.context.path('projects'), '/dashboard/projects');
@@ -57,7 +57,7 @@ test('permission aliases protect project management and page-content tabs', () =
   const c = { API: { user: { role: 'admin', perms: ['products'] } }, online: () => true };
   vm.createContext(c); vm.runInContext(canCode + '\n' + viewCode + '\nthis.can = can; this.viewPerm = VIEW_PERM;', c);
   assert.equal(c.can(c.viewPerm('projects')), true); assert.equal(c.can(c.viewPerm('page:products')), false);
-  assert.equal(c.can(c.viewPerm('page:home')), false); assert.equal(c.can(c.viewPerm('orders')), false);
+  assert.equal(c.can(c.viewPerm('page:home')), false); assert.equal(c.can(c.viewPerm('applications')), false);
   c.API.user.perms = ['content']; assert.equal(c.can(c.viewPerm('page:home')), true); assert.equal(c.can(c.viewPerm('projects')), false);
 });
 
@@ -88,7 +88,7 @@ test('sidebar restores a refreshed position and minimally reveals a direct tab',
     const side = { scrollTop: position, addEventListener() {}, getBoundingClientRect: () => ({ top: 0, bottom: 300 }) };
     const nav = { querySelector: () => ({ getBoundingClientRect: () => ({ top: itemTop - side.scrollTop, bottom: itemTop + 30 - side.scrollTop }) }) };
     Object.defineProperty(nav, 'innerHTML', { set() { side.scrollTop = 0; } });
-    const c = { cur: 'page:home', $: id => id === 'side' ? side : nav, NAV: [], can: () => true, VIEW_PERM: x => x, online: () => true, DB: { orders: [], applications: [] }, sessionStorage: { getItem: () => stored, setItem: (_k, value) => { stored = value; } } };
+    const c = { cur: 'page:home', $: id => id === 'side' ? side : nav, NAV: [], can: () => true, VIEW_PERM: x => x, online: () => true, DB: { applications: [] }, sessionStorage: { getItem: () => stored, setItem: (_k, value) => { stored = value; } } };
     vm.createContext(c); vm.runInContext(code + '\nthis.restore = restoreSidebar; this.render = renderNav;', c);
     return { c, side };
   }

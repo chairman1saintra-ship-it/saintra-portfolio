@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve, extname, sep } from 'node:path';
 import { hashPassword, verifyPassword, signToken, verifyToken } from './auth.js';
 import { rateLimiter } from './ratelimit.js';
-import { orderInput, orderPatch, projectInput, serviceInput, applicationInput, contentInput, ORDER_STATUS } from './validate.js';
+import { projectInput, serviceInput, applicationInput, contentInput } from './validate.js';
 import { buildContent } from './content.js';
 import { readMultipart } from './multipart.js';
 import { checkFile, fileStore, MAX_FILE } from './files.js';
@@ -13,7 +13,7 @@ import { sendMail, smtpConfigured, EMAIL_RE } from './mail.js';
 import { makeRestoreBackup } from './restore-backup.js';
 
 // صلاحيات المشرفين. السوبر أدمن يملكها كلها، ويضيف المشرفين ويحدد صلاحياتهم.
-export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', orders: 'الطلبات', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', applications: 'طلبات التوظيف', settings: 'الإعدادات' };
+export const PERMS = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', applications: 'طلبات التوظيف', settings: 'الإعدادات' };
 
 const now = () => new Date().toISOString();
 const nextTimestamp = previous => { const t = Date.parse(previous || ''); return new Date(Math.max(Date.now(), Number.isFinite(t) ? t + 1 : 0)).toISOString(); };
@@ -28,13 +28,11 @@ const permissionAliases = perms => { const p = new Set(perms); if (p.has('produc
 const rowUser = r => r && ({ id: r.id, username: r.username, display_name: r.display_name || '', role: r.role, perms: permissionAliases(r.role === 'super' ? Object.keys(PERMS) : JSON.parse(r.perms || '[]')), active: !!r.active, created_at: r.created_at, last_login_at: r.last_login_at });
 const rowThread = r => r && ({ id: r.id, name: r.name, email: r.email, phone: r.phone, service: r.service, lang: r.lang, unread: !!r.unread, starred: !!r.starred, last_text: r.last_text, last_from: r.last_from, created_at: r.created_at, updated_at: r.updated_at });
 const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error, created_at: r.created_at });
-const rowOrder = r => r && ({ id: String(r.id), number: r.id, customer: r.customer, phone: r.phone, notes: r.notes, items: JSON.parse(r.items || '[]'), status: r.status, source: r.source, lang: r.lang, created_at: r.created_at, updated_at: r.updated_at });
 const rowApplication = r => r && ({ id: r.id, date: r.date, name: r.name, phone: r.phone, dept: r.dept, status: r.status, notes: r.notes, created_at: r.created_at, updated_at: r.updated_at });
 
 export function createApp({ db, config }) {
   const cfg = { tokenTtlHours: 12, corsOrigins: [], staticDir: '', publicApiUrl: '', trustProxy: false, ...config };
   if (!cfg.jwtSecret || cfg.jwtSecret.length < 32) throw new Error('JWT_SECRET مطلوب، 32 حرفًا على الأقل');
-  const orderLimit = rateLimiter({ max: cfg.orderMax ?? 5, windowMs: 10 * 60 * 1000 });
   const loginLimit = rateLimiter({ max: cfg.loginMax ?? 10, windowMs: 15 * 60 * 1000 });
   const staticRoot = cfg.staticDir ? resolve(cfg.staticDir) : '';
   const msgLimit = rateLimiter({ max: cfg.messageMax ?? 5, windowMs: 10 * 60 * 1000 });
@@ -96,15 +94,6 @@ export function createApp({ db, config }) {
   on('GET', '/api/content', req => buildContent(getDoc(), projects(), services(), { apiUrl: apiUrlFor(req) }));
   on('GET', '/content.js', (req, res) => { send(res, 200, '/* محتوى موقع ساينترا من الخادم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(getDoc(), projects(), services(), { apiUrl: apiUrlFor(req) })) + ';\n', { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); });
 
-  on('POST', '/api/orders', async (req, res) => {
-    const lim = orderLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'طلبات كثيرة. حاول بعد قليل.', { 'Retry-After': String(lim.retryAfter) });
-    const b = await body(req, 16 * 1024);
-    if (b.website) return send(res, 201, { ok: true }); // حقل مخفي يملؤه الروبوت فقط
-    const v = check(orderInput(b)); const t = now();
-    const r = db.run('INSERT INTO orders (customer, phone, notes, items, status, source, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', v.customer, v.phone, v.notes, JSON.stringify(v.items), 'new', 'site', v.lang, t, t);
-    send(res, 201, { ok: true, order: { number: Number(r.lastInsertRowid) } });
-  });
-
   on('POST', '/api/auth/login', async req => {
     const lim = loginLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'محاولات كثيرة. حاول بعد ربع ساعة.', { 'Retry-After': String(lim.retryAfter) });
     const b = await body(req, 4096); const u = db.get('SELECT * FROM users WHERE username = ?', String(b.username || '').trim());
@@ -150,21 +139,6 @@ export function createApp({ db, config }) {
     on('DELETE', `/api/admin/${name}/:id`, (req, res, p) => { auth(req, perm); return db.tx(() => { const current = db.get(`SELECT * FROM ${table} WHERE id = ?`, p.id); if (!current) throw new HttpError(404, 'غير موجود'); checkRevision(req, current); db.run(`DELETE FROM ${table} WHERE id = ?`, p.id); return { ok: true }; }); });
   }
 
-  on('GET', '/api/admin/orders', (req, res, p, url) => { auth(req, 'orders'); const s = url.searchParams.get('status');
-    if (s && !ORDER_STATUS.includes(s)) throw new HttpError(422, 'حالة غير معروفة');
-    const rows = s ? db.all('SELECT * FROM orders WHERE status = ? ORDER BY created_at DESC', s) : db.all('SELECT * FROM orders ORDER BY created_at DESC');
-    return { items: rows.map(rowOrder) }; });
-  on('GET', '/api/admin/orders/:id', (req, res, p) => { auth(req, 'orders'); const r = db.get('SELECT * FROM orders WHERE id = ?', Number(p.id)); if (!r) throw new HttpError(404, 'الطلب غير موجود'); return { item: rowOrder(r) }; });
-  on('POST', '/api/admin/orders', async req => { auth(req, 'orders'); const v = check(orderInput(await body(req, 32 * 1024), { admin: true })), t = now();
-    const r = db.run('INSERT INTO orders (customer, phone, notes, items, status, source, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', v.customer, v.phone, v.notes, JSON.stringify(v.items), v.status || 'new', 'manual', v.lang, v.created_at || t, t);
-    return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(r.lastInsertRowid))) }; });
-  on('PATCH', '/api/admin/orders/:id', async (req, res, p) => { auth(req, 'orders'); const v = check(orderPatch(await body(req, 32 * 1024)));
-    if (v.items) v.items = JSON.stringify(v.items); const keys = Object.keys(v);
-    return db.tx(() => { const current = db.get('SELECT * FROM orders WHERE id = ?', Number(p.id)); if (!current) throw new HttpError(404, 'الطلب غير موجود'); checkRevision(req, current);
-      db.run(`UPDATE orders SET ${keys.map(k => k + ' = ?').join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map(k => v[k]), nextTimestamp(current.updated_at), Number(p.id));
-      return { item: rowOrder(db.get('SELECT * FROM orders WHERE id = ?', Number(p.id))) }; }); });
-  on('DELETE', '/api/admin/orders/:id', (req, res, p) => { auth(req, 'orders'); return db.tx(() => { const current = db.get('SELECT * FROM orders WHERE id = ?', Number(p.id)); if (!current) throw new HttpError(404, 'الطلب غير موجود'); checkRevision(req, current); db.run('DELETE FROM orders WHERE id = ?', Number(p.id)); return { ok: true }; }); });
-
   on('GET', '/api/admin/applications', req => { auth(req, 'applications'); return { items: db.all('SELECT * FROM applications ORDER BY date DESC, created_at DESC').map(rowApplication) }; });
   on('POST', '/api/admin/applications', async req => { auth(req, 'applications'); const b = await body(req, 32 * 1024), v = check(applicationInput(b)), id = b.id || randomUUID(), t = now();
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw new HttpError(422, 'معرّف طلب التوظيف غير صالح');
@@ -183,18 +157,17 @@ export function createApp({ db, config }) {
     const b = await body(req, 32 * 1024 * 1024), d = b && b.backup;
     if (b.confirm !== 'REPLACE_SUPPORTED_RECORDS' || !d || d.version !== 2) throw new HttpError(422, 'يلزم تأكيد صريح ونسخة صالحة للاستعادة');
     if (Array.isArray(d.projects) && Array.isArray(d.products) && JSON.stringify(d.projects) !== JSON.stringify(d.products)) throw new HttpError(422, 'قائمتا المشاريع القديمتان مختلفتان؛ راجع النسخة قبل الاستعادة');
-    const lists = { projects: d.projects || d.products, services: d.services, orders: d.orders, applications: d.applications };
+    const lists = { projects: d.projects || d.products, services: d.services, applications: d.applications };
     if (Object.values(lists).some(x => !Array.isArray(x) || x.length > 10000)) throw new HttpError(422, 'قوائم النسخة غير صالحة');
     for (const k of Object.keys(lists)) { if (lists[k].some(x => !x || typeof x !== 'object' || Array.isArray(x))) throw new HttpError(422, 'عنصر غير صالح في ' + k); lists[k] = lists[k].filter(x => !x.sample); }
     const ids = new Set(), values = {};
     for (const [k, list] of Object.entries(lists)) {
       ids.clear(); values[k] = list.map((item, index) => {
         const id = String(item.id ?? '');
-        if (!(k === 'orders' ? /^[1-9]\d{0,14}$/.test(id) && Number.isSafeInteger(Number(id)) : /^[A-Za-z0-9_-]{1,80}$/.test(id)) || ids.has(id)) throw new HttpError(422, 'معرّف مفقود أو مكرر في ' + k);
-        if (k === 'orders' && item.source && !['site', 'manual'].includes(item.source)) throw new HttpError(422, 'مصدر طلب غير مدعوم في النسخة');
+        if (!/^[A-Za-z0-9_-]{1,80}$/.test(id) || ids.has(id)) throw new HttpError(422, 'معرّف مفقود أو مكرر في ' + k);
         if (item.created_at && Number.isNaN(Date.parse(item.created_at))) throw new HttpError(422, 'تاريخ إنشاء غير صالح في النسخة');
         ids.add(id);
-        const value = check(k === 'projects' ? projectInput(item) : k === 'services' ? serviceInput(item) : k === 'orders' ? orderInput(item, { admin: true }) : applicationInput(item));
+        const value = check(k === 'projects' ? projectInput(item) : k === 'services' ? serviceInput(item) : applicationInput(item));
         return { id, item, value, index };
       });
     }
@@ -218,10 +191,9 @@ export function createApp({ db, config }) {
       for (const k of Object.keys(lists)) db.run(`DELETE FROM ${k}`);
       const insert = (table, cols, row) => db.run(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, ...cols.map(c => row[c]));
       for (const [k, records] of Object.entries(values)) for (const r of records) {
-        const prev = old[k].get(r.id), row = { ...r.value, id: k === 'orders' ? Number(r.id) : r.id, created_at: prev?.created_at || (r.item.created_at ? new Date(r.item.created_at).toISOString() : at), updated_at: nextTimestamp(prev?.updated_at), sort: r.index };
+        const prev = old[k].get(r.id), row = { ...r.value, id: r.id, created_at: prev?.created_at || (r.item.created_at ? new Date(r.item.created_at).toISOString() : at), updated_at: nextTimestamp(prev?.updated_at), sort: r.index };
         if (k === 'projects') insert(k, ['id','logo','name','name_en','kind','kind_en','description','description_en','status','cat','price','details','sort','created_at','updated_at'], row);
         else if (k === 'services') insert(k, ['id','orig','name','name_en','description','description_en','price','sort','created_at','updated_at'], row);
-        else if (k === 'orders') { row.items = JSON.stringify(row.items); row.status ||= 'new'; row.source = r.item.source || 'manual'; insert(k, ['id','customer','phone','notes','items','status','source','lang','created_at','updated_at'], row); }
         else insert(k, ['id','date','name','phone','dept','status','notes','created_at','updated_at'], row);
       }
       const oldDoc = db.get("SELECT value, updated_at FROM content WHERE key = 'site'");
@@ -364,7 +336,7 @@ export function createApp({ db, config }) {
         const out = await r.fn(req, res, m.groups || {}, url); if (!res.headersSent && out !== undefined) send(res, 200, out); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'المسار غير موجود');
       if (await serveStatic(req, res, url.pathname)) return;
-      const dashboardPage = /^\/dashboard\/(?:overview|messages|orders|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|general))\/?$/.test(url.pathname);
+      const dashboardPage = /^\/dashboard\/(?:overview|messages|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|general))\/?$/.test(url.pathname);
       if (dashboardPage && await serveStatic(req, res, '/dashboard/index.html')) return;
       // Serve the public entry point only for public page URLs, never for API or missing assets.
       const publicPage = /^\/(?:projects(?:\/[^/]+)?|services|enterprise|roadmap|about|careers|tech|faq|privacy|terms)\/?$/.test(url.pathname);

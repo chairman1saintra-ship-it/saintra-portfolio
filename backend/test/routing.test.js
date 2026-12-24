@@ -19,7 +19,7 @@ function harness(initial) {
   const home = { hidden: false, contains: el => !!el.home }, page = { hidden: true, innerHTML: '', querySelector: () => null };
   const element = (id, inHome = false) => elements[id] = { home: inHome, scrolled: 0, classList: { remove() {} }, setAttribute() {}, matches: () => false, focus() {}, scrollIntoView() { this.scrolled++; }, click() { this.clicked = true; } };
   for (const id of ['top', 'contact', 'products']) element(id, true);
-  for (const id of ['drawer', 'burger', 'cartX', 'lg-0', 'cat-trade']) element(id);
+  for (const id of ['drawer', 'burger', 'lg-0', 'cat-trade']) element(id);
   const history = {
     pushState(_state, _title, url) { current = new URL(url, current).href; entries.splice(++index); entries.push(current); },
     replaceState(_state, _title, url) { current = new URL(url, current).href; entries[index] = current; }
@@ -39,7 +39,7 @@ function harness(initial) {
   return {
     location, home, page, elements, context,
     click(href, options = {}) {
-      const a = { target: options.target || '', getAttribute: () => href, hasAttribute: () => false, closest: selector => selector === '#cart' && options.cart ? {} : null };
+      const a = { target: options.target || '', getAttribute: () => href, hasAttribute: () => false, closest: () => null };
       const event = { target: { closest: () => a }, button: 0, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}, ...options };
       events.click(event); return event;
     },
@@ -69,7 +69,6 @@ test('navigation, project links, home anchors, and history use the right URLs', 
   h.move(-1); assert.equal(h.location.pathname, '/projects'); assert.equal(h.page.innerHTML, 'products');
   h.move(1); assert.equal(h.page.innerHTML, 'project:lavie');
   assert.equal(h.click('/services', { ctrlKey: true }).prevented, undefined); assert.equal(h.location.pathname, '/projects/lavie');
-  h.click('/projects', { cart: true }); assert.equal(h.elements.cartX.clicked, true);
 });
 
 test('legacy links and direct section anchors retain their destinations', () => {

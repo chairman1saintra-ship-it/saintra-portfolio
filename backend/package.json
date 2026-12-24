@@ -2,7 +2,7 @@
   "name": "saintra-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "خادم موقع ساينترا ولوحة التحكم: المشاريع والخدمات والمحتوى والطلبات",
+  "description": "خادم موقع ساينترا ولوحة التحكم: المشاريع والخدمات والمحتوى",
   "type": "module",
   "engines": { "node": ">=22.13" },
   "scripts": {

@@ -50,9 +50,9 @@ test('a fresh dashboard signs in to the discovered backend and syncs a safe draf
     let failContent = false;
     const request = (...args) => { if (failContent && String(args[0]).endsWith('/api/admin/content')) { failContent = false; throw new Error('simulated network failure'); } return fetch(...args); };
     const c = { location: { protocol: 'http:', origin }, APIKEY: 'api', TOKKEY: 'token', KEY: 'dashboard', URL, fetch: request, JSON, Promise,
-      DB: { texts: {}, nums: {}, settings: {}, departments: [], faq: [], projects: [], services: [], orders: [], applications: [], applicationDrafts: [], pageTextDrafts: { [key]: draft }, pageTextBases: {}, pageTextConflicts: {}, pageValueDrafts: {} },
+      DB: { texts: {}, nums: {}, settings: {}, departments: [], faq: [], projects: [], services: [], applications: [], applicationDrafts: [], pageTextDrafts: { [key]: draft }, pageTextBases: {}, pageTextConflicts: {}, pageValueDrafts: {} },
       uid: () => 'draft-id', localStorage: storage(local), sessionStorage: storage(session), fresh: () => ({ settings: {} }),
-      toast: s => messages.push(s), $: () => null, tr: s => s, can: () => true, mapOrder: x => x, save() {}, memOnly: false, MSG: {}, clearInterval() {}, setTimeout, showSignIn() {}, renderNav() {}, cur: 'page:home' };
+      toast: s => messages.push(s), $: () => null, tr: s => s, can: () => true, save() {}, memOnly: false, MSG: {}, clearInterval() {}, setTimeout, showSignIn() {}, renderNav() {}, cur: 'page:home' };
     c.hasTextDraft = key => Object.prototype.hasOwnProperty.call(c.DB.pageTextDrafts, key);
     const end = dashboard.indexOf('/* ===== ملف المحتوى', start);
     vm.createContext(c); vm.runInContext(dashboard.slice(start, end) + '\nthis.configure = configureBackend; this.signIn = login; this.signOut = logout; this.sync = pull; this.retry = retryBackend; this.status = () => ({ ready: ready(), discovered: backendDiscovered, token: API.token });', c);

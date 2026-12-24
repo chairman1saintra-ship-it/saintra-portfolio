@@ -24,7 +24,7 @@ function saveHarness(includeValues = false) {
   const settingRow = { querySelector: s => s === '[data-set]' ? setting : null };
   const section = { querySelectorAll: s => s === '.fr' ? [row, ...(includeValues ? [numRow, settingRow] : [])] : [] };
   const context = {
-    DB: { texts: {}, pageTextDrafts: {}, pageTextBases: {}, pageTextConflicts: {}, applicationDrafts: [], applications: [], nums: {}, settings: {}, projects: [], services: [], orders: [] },
+    DB: { texts: {}, pageTextDrafts: {}, pageTextBases: {}, pageTextConflicts: {}, applicationDrafts: [], applications: [], nums: {}, settings: {}, projects: [], services: [] },
     id: 'home', cur: 'page:home', st: 0, clearTimeout() {}, secEl: () => section, rerender() {},
     en: () => 'Original title', save() {}, toast: text => messages.push(text), reportNotReady: () => messages.push('لم يُنشر؛ يلزم تسجيل الدخول'), online: () => false, ready: () => false, confirm: () => true, tr: x => x,
     API: { token: 'test', url: 'http://example.test' }, TOKKEY: 'test', sessionStorage: { setItem() {} }, setConn() {}, can: () => false, mapOrder: x => x, preserveLocalData() {}, fresh: () => ({ settings: {} }), storedBackend: '', serverReady: false
@@ -60,7 +60,7 @@ test('a failed server save keeps the draft and never reports success', async () 
 
 test('page-content writes complete in order, even after a failure', async () => {
   const start = dashboard.indexOf('let contentWrites = Promise.resolve();');
-  const end = dashboard.indexOf('const mapOrder = ', start);
+  const end = dashboard.indexOf('async function pull()', start);
   let revision = 1; const requests = [], pending = [];
   const c = { contentDoc: () => ({ revision }), ready: () => true, setConn() {}, toast() {}, api: (_method, _path, doc) => { requests.push(doc.revision); return new Promise((resolve, reject) => pending.push({ resolve, reject })); } };
   vm.createContext(c); vm.runInContext(dashboard.slice(start, end) + '\ncontentRevision = "r0"; this.pushContent = pushContent;', c);

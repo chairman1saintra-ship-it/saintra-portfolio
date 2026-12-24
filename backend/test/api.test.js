@@ -49,10 +49,10 @@ test('empty database lists do not regenerate seed records on restart', () => {
 
 test('الدخول', async () => {
   assert.equal((await req('POST', '/api/auth/login', { username: 'admin', password: 'wrong-pass' })).status, 401);
-  assert.equal((await req('GET', '/api/admin/orders')).status, 401);
+  assert.equal((await req('GET', '/api/admin/applications')).status, 401);
   const r = await req('POST', '/api/auth/login', { username: 'admin', password: PASS }); assert.equal(r.status, 200); token = r.data.token;
   assert.equal((await req('GET', '/api/auth/me')).data.user.username, 'admin');
-  assert.equal((await req('GET', '/api/admin/orders', undefined, { Authorization: 'Bearer abc.def.ghi' })).status, 401);
+  assert.equal((await req('GET', '/api/admin/applications', undefined, { Authorization: 'Bearer abc.def.ghi' })).status, 401);
 });
 
 test('المشاريع: إضافة وتعديل وحذف مع توافق المسارات القديمة', async () => {
@@ -66,18 +66,8 @@ test('المشاريع: إضافة وتعديل وحذف مع توافق الم�
   assert.equal((await req('DELETE', '/api/admin/products/' + id)).status, 404);
 });
 
-test('الطلبات من سلة الموقع', async () => {
-  const good = { name: 'أحمد', phone: '+963 944 000 000', notes: 'ملاحظة', items: [{ name: 'رزقة', kind: 'تجارة إلكترونية', qty: 2 }] };
-  assert.equal((await req('POST', '/api/orders', { ...good, phone: 'abc' }, { noauth: 1 })).status, 422);
-  assert.equal((await req('POST', '/api/orders', { ...good, items: [] }, { noauth: 1 })).status, 422);
-  const ok = await req('POST', '/api/orders', good, { noauth: 1 }); assert.equal(ok.status, 201); assert.ok(ok.data.order.number);
-  const list = await req('GET', '/api/admin/orders'); assert.equal(list.data.items[0].customer, 'أحمد'); assert.equal(list.data.items[0].items[0].qty, 2); assert.equal(list.data.items[0].status, 'new');
-  const p = await req('PATCH', '/api/admin/orders/' + list.data.items[0].id, { status: 'progress' }); assert.equal(p.data.item.status, 'progress');
-  assert.equal((await req('PATCH', '/api/admin/orders/' + list.data.items[0].id, { status: 'bad' })).status, 422);
-  assert.equal((await req('GET', '/api/admin/orders?status=progress')).data.items.length, 1);
-  // الحد: 3 طلبات لكل زائر في الاختبار، والطلب الرابع مرفوض
-  await req('POST', '/api/orders', { ...good, website: 'bot' }, { noauth: 1 });
-  const r4 = await req('POST', '/api/orders', good, { noauth: 1 }); assert.equal(r4.status, 429);
+test('retired order endpoints are unavailable', async () => {
+  for (const [method, path] of [['POST', '/api/orders'], ['GET', '/api/admin/orders'], ['POST', '/api/admin/orders'], ['GET', '/api/admin/orders/1'], ['PATCH', '/api/admin/orders/1'], ['DELETE', '/api/admin/orders/1']]) assert.equal((await req(method, path, method === 'POST' || method === 'PATCH' ? {} : undefined)).status, 404);
 });
 
 test('المحتوى: الحفظ من اللوحة ويظهر في content.js', async () => {
@@ -116,14 +106,14 @@ test('applications preserve imported IDs, validate conflicts and require permiss
 test('super-admin restore verifies a backup, detects stale data and rolls back on failure', async () => {
   async function snapshot() {
     const c = (await req('GET', '/api/admin/content')).data, lists = {};
-    for (const k of ['projects', 'services', 'orders', 'applications']) lists[k] = (await req('GET', '/api/admin/' + k)).data.items;
+    for (const k of ['projects', 'services', 'applications']) lists[k] = (await req('GET', '/api/admin/' + k)).data.items;
     const expected = { content: c.revision }; for (const [k, list] of Object.entries(lists)) expected[k] = list.map(x => [String(x.id), x.updated_at]).sort((a, b) => a[0].localeCompare(b[0]));
     return { expected, backup: { version: 2, texts: {}, nums: {}, departments: [], faq: [], settings: {}, ...c.content, ...lists } };
   }
   const before = await snapshot(), originalName = before.backup.projects[0].name;
   const invalid = await req('POST', '/api/admin/restore', { ...before, confirm: 'NO' }); assert.equal(invalid.status, 422);
   assert.equal((await req('POST', '/api/admin/restore', { ...before, confirm: 'REPLACE_SUPPORTED_RECORDS' }, { noauth: 1 })).status, 401);
-  const changedBackup = structuredClone(before.backup); changedBackup.projects[0].name = 'Restored project';
+  const changedBackup = structuredClone(before.backup); changedBackup.projects[0].name = 'Restored project'; changedBackup.orders = [{ id: 'legacy-demo-order', arbitrary: 'ignored' }];
   const good = await req('POST', '/api/admin/restore', { expected: before.expected, backup: changedBackup, confirm: 'REPLACE_SUPPORTED_RECORDS' }); assert.equal(good.status, 200);
   assert.equal((await req('GET', '/api/admin/projects')).data.items[0].name, 'Restored project');
   const files = readdirSync(join(site, 'backups')); assert.equal(files.length, 1);
@@ -157,7 +147,7 @@ test('direct public page requests serve the site without changing other routes',
   assert.equal((await fetch(base + '/projects/missing.png', { headers: { Accept: 'image/png' } })).status, 404);
   assert.equal(await (await fetch(base + '/routing.js')).text(), '/* routing asset */');
   assert.equal(await (await fetch(base + '/dashboard/')).text(), '<h1>dashboard</h1>');
-  for (const path of ['/dashboard/overview', '/dashboard/messages', '/dashboard/orders', '/dashboard/projects', '/dashboard/roadmap', '/dashboard/services', '/dashboard/departments', '/dashboard/faq', '/dashboard/applications', '/dashboard/users', '/dashboard/settings', ...['home', 'navbar', 'footer', 'services', 'enterprise', 'projects', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'general'].map(id => '/dashboard/pages/' + id)]) {
+  for (const path of ['/dashboard/overview', '/dashboard/messages', '/dashboard/projects', '/dashboard/roadmap', '/dashboard/services', '/dashboard/departments', '/dashboard/faq', '/dashboard/applications', '/dashboard/users', '/dashboard/settings', ...['home', 'navbar', 'footer', 'services', 'enterprise', 'projects', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'general'].map(id => '/dashboard/pages/' + id)]) {
     const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.equal(await r.text(), '<h1>dashboard</h1>', path);
   }
   assert.equal((await fetch(base + '/dashboard/pages/home', { method: 'HEAD' })).status, 200);
