@@ -7,9 +7,10 @@ import { hashPassword, verifyPassword, signToken, verifyToken } from './auth.js'
 import { rateLimiter } from './ratelimit.js';
 import { projectInput, serviceInput, applicationInput, contentInput } from './validate.js';
 import { buildContent } from './content.js';
+import { preserveFunctionalMessageValues } from './functional-messages.js';
 import { readMultipart } from './multipart.js';
 import { checkFile, fileStore, MAX_FILE } from './files.js';
-import { sendMail, smtpConfigured, EMAIL_RE } from './mail.js';
+import { sendMail, smtpConfigured, EMAIL_RE, SEND_DEADLINE_MS } from './mail.js';
 import { makeRestoreBackup } from './restore-backup.js';
 
 // صلاحيات المشرفين. السوبر أدمن يملكها كلها، ويضيف المشرفين ويحدد صلاحياتهم.
@@ -27,7 +28,7 @@ const rowService = r => r && ({ id: r.id, orig: r.orig, name: r.name, name_en: r
 const permissionAliases = perms => { const p = new Set(perms); if (p.has('products') || p.has('projects')) { p.add('projects'); p.add('products'); } return [...p]; };
 const rowUser = r => r && ({ id: r.id, username: r.username, display_name: r.display_name || '', role: r.role, perms: permissionAliases(r.role === 'super' ? Object.keys(PERMS) : JSON.parse(r.perms || '[]')), active: !!r.active, created_at: r.created_at, last_login_at: r.last_login_at });
 const rowThread = r => r && ({ id: r.id, name: r.name, email: r.email, phone: r.phone, service: r.service, lang: r.lang, unread: !!r.unread, starred: !!r.starred, last_text: r.last_text, last_from: r.last_from, created_at: r.created_at, updated_at: r.updated_at });
-const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error, created_at: r.created_at });
+const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error ? (['SMTP_REJECTED', 'SMTP_UNCERTAIN', 'SMTP_FAILED'].includes(r.mail_error) ? r.mail_error : 'SMTP_FAILED') : '', created_at: r.created_at });
 const rowApplication = r => r && ({ id: r.id, date: r.date, name: r.name, phone: r.phone, dept: r.dept, status: r.status, notes: r.notes, created_at: r.created_at, updated_at: r.updated_at });
 
 export function createApp({ db, config }) {
@@ -76,10 +77,15 @@ export function createApp({ db, config }) {
     if (perm === 'super' ? u.role !== 'super' : perm && !u.perms.includes(perm)) throw new HttpError(403, 'ليست لديك صلاحية لهذا القسم');
     return u;
   }
-  const mailFrom = () => { const s = getDoc().settings || {}; return { from: (s.mailFrom || smtp.from || '').trim(), fromName: (s.mailFromName || smtp.fromName || 'ساينترا').trim() }; };
-  const mailReady = () => smtpConfigured({ host: smtp.host, from: mailFrom().from });
+  const mailFrom = () => { const s = getDoc().settings || {}; return { from: (smtp.from || s.mailFrom || '').trim(), fromName: (smtp.fromName || s.mailFromName || 'ساينترا').trim() }; };
+  const mailReady = () => smtpConfigured({ ...smtp, from: mailFrom().from });
   const fileRow = id => id ? db.get('SELECT * FROM files WHERE id = ?', id) : null;
-  const threadMsgs = id => db.all('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at, rowid', id).map(r => rowMsg(r, fileRow(r.file_id)));
+  const threadMsgs = id => db.all('SELECT m.*, a.operation_id AS attempt_id FROM messages m LEFT JOIN smtp_attempts a ON a.message_id = m.id WHERE m.thread_id = ? ORDER BY m.created_at, m.rowid', id).map(r => { const m = rowMsg(r, fileRow(r.file_id)); if (r.mail_status === 'pending' && !r.attempt_id) { m.mail_status = 'uncertain'; m.mail_error = 'SMTP_UNCERTAIN'; } return m; });
+  function expireAttempts(threadId) {
+    const expired = db.all("SELECT message_id FROM smtp_attempts WHERE thread_id = ? AND state = 'pending' AND lease_until <= ?", threadId, now());
+    for (const { message_id } of expired) { db.run("UPDATE smtp_attempts SET state = 'uncertain', updated_at = ? WHERE message_id = ? AND state = 'pending'", now(), message_id); db.run("UPDATE messages SET mail_status = 'uncertain', mail_error = 'SMTP_UNCERTAIN' WHERE id = ? AND mail_status = 'pending'", message_id); }
+  }
+  const operationError = (code, message) => Object.assign(new HttpError(409, message), { code });
   const check = r => { if (r.error) throw new HttpError(422, r.error); return r.value; };
   const checkRevision = (req, row) => { if (req.headers['if-match'] !== undefined && req.headers['if-match'] !== row.updated_at) throw new HttpError(409, 'تغيّرت البيانات على الخادم. حدّثها وراجع التعديل قبل الحفظ.'); };
   const apiUrlFor = req => cfg.publicApiUrl || `${cfg.trustProxy && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`;
@@ -120,6 +126,7 @@ export function createApp({ db, config }) {
       const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'"), revision = row ? row.updated_at : '0';
       if (req.headers['if-match'] !== undefined && req.headers['if-match'] !== revision) throw new HttpError(409, 'تغيّر المحتوى على الخادم. حدّث البيانات وراجع المسودة قبل إعادة الحفظ.');
       const old = row ? JSON.parse(row.value) : {}; if (v.settings) v.settings = { ...(old.settings || {}), ...v.settings };
+      if (v.texts) v.texts = preserveFunctionalMessageValues(v.texts, old.texts);
       const d = { ...old, ...v }, nextRevision = nextTimestamp(row && row.updated_at);
       putDoc(d, nextRevision); return { content: d, revision: nextRevision };
     }); });
@@ -198,6 +205,7 @@ export function createApp({ db, config }) {
       }
       const oldDoc = db.get("SELECT value, updated_at FROM content WHERE key = 'site'");
       const previousDoc = oldDoc ? JSON.parse(oldDoc.value) : {};
+      doc.texts = preserveFunctionalMessageValues(doc.texts, previousDoc.texts);
       putDoc({ ...previousDoc, ...doc, settings: { ...(previousDoc.settings || {}), ...doc.settings } }, nextTimestamp(oldDoc?.updated_at));
       return { ok: true, counts: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.length])) };
     });
@@ -218,7 +226,7 @@ export function createApp({ db, config }) {
     if (name.length < 2 || name.length > 80) throw new HttpError(422, 'اكتب الاسم الكامل');
     if (!EMAIL_RE.test(email) || email.length > 120) throw new HttpError(422, 'اكتب بريدًا إلكترونيًا صحيحًا');
     if (phone && !/^\+?[0-9 ()-]{7,20}$/.test(phone)) throw new HttpError(422, 'رقم الهاتف غير صالح');
-    if (msg.length < 5 || msg.length > 4000) throw new HttpError(422, 'اكتب تفاصيل المشروع (من 5 إلى 4000 حرف)');
+    if (!msg || msg.length > 4000) throw new HttpError(422, 'اكتب تفاصيل المشروع (حتى 4000 حرف)');
     if (service.length > 160) throw new HttpError(422, 'الخدمة غير صالحة');
     if (files.length > 1) throw new HttpError(422, 'ملف واحد فقط في كل رسالة');
     const f = files[0] ? check(checkFile(files[0])) : null;
@@ -236,6 +244,7 @@ export function createApp({ db, config }) {
     const items = db.all(`SELECT * FROM threads ${where} ORDER BY updated_at DESC`).map(rowThread);
     return { items, counts: { all: db.get('SELECT COUNT(*) AS n FROM threads').n, unread: db.get('SELECT COUNT(*) AS n FROM threads WHERE unread = 1').n, starred: db.get('SELECT COUNT(*) AS n FROM threads WHERE starred = 1').n }, mail: { ready: mailReady(), from: mailFrom().from } }; });
   on('GET', '/api/admin/threads/:id', (req, res, p, url) => { auth(req, 'messages'); const th = db.get('SELECT * FROM threads WHERE id = ?', p.id); if (!th) throw new HttpError(404, 'المحادثة غير موجودة');
+    db.tx(() => expireAttempts(p.id));
     if (url.searchParams.get('peek') !== '1' && th.unread) { db.run('UPDATE threads SET unread = 0 WHERE id = ?', p.id); th.unread = 0; }
     return { thread: rowThread(th), messages: threadMsgs(p.id) }; });
   on('PATCH', '/api/admin/threads/:id', async (req, res, p) => { auth(req, 'messages'); const b = await body(req, 4096), set = [], vals = [];
@@ -247,31 +256,62 @@ export function createApp({ db, config }) {
     const ids = db.all('SELECT file_id FROM messages WHERE thread_id = ? AND file_id IS NOT NULL', p.id).map(r => r.file_id);
     const r = db.run('DELETE FROM threads WHERE id = ?', p.id); if (!r.changes) throw new HttpError(404, 'المحادثة غير موجودة');
     ids.forEach(id => { db.run('DELETE FROM files WHERE id = ?', id); store.remove(id); }); return { ok: true }; });
+  on('GET', '/api/admin/threads/:id/operations/:operationId', (req, res, p) => {
+    auth(req, 'reply'); db.tx(() => expireAttempts(p.id));
+    const attempt = db.get('SELECT * FROM smtp_attempts WHERE thread_id = ? AND operation_id = ?', p.id, p.operationId);
+    if (!attempt) throw new HttpError(404, 'عملية الإرسال غير موجودة');
+    const message = db.get('SELECT * FROM messages WHERE id = ?', attempt.message_id);
+    return { operation_id: attempt.operation_id, state: attempt.state, message: rowMsg(message, fileRow(message.file_id)) };
+  });
   on('POST', '/api/admin/threads/:id/messages', async (req, res, p) => {
-    const u = auth(req, 'reply'); const th = db.get('SELECT * FROM threads WHERE id = ?', p.id); if (!th) throw new HttpError(404, 'المحادثة غير موجودة');
+    const u = auth(req, 'reply'), th = db.get('SELECT * FROM threads WHERE id = ?', p.id); if (!th) throw new HttpError(404, 'المحادثة غير موجودة');
     const { fields: b, files } = await form(req, MAX_FILE + 256 * 1024);
-    const text = s1(b.body), replyTo = s1(b.reply_to);
+    const text = s1(b.body), replyTo = s1(b.reply_to), operation = s1(b.operation_id) || randomUUID();
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(operation)) throw new HttpError(422, 'معرّف عملية الإرسال غير صالح');
     if (files.length > 1) throw new HttpError(422, 'ملف واحد فقط في كل رد');
     const f = files[0] ? check(checkFile(files[0])) : null;
     if (!text && !f) throw new HttpError(422, 'اكتب ردًا أو أرفق ملفًا');
     if (text.length > 8000) throw new HttpError(422, 'الرد طويل جدًا');
     const quoted = replyTo ? db.get('SELECT * FROM messages WHERE id = ? AND thread_id = ?', replyTo, p.id) : null;
     if (replyTo && !quoted) throw new HttpError(422, 'الرسالة التي ترد عليها غير موجودة');
-    const t = now(), fid = f ? store.save(db, f) : null, id = randomUUID(), author = u.display_name || u.username;
-    db.tx(() => {
+    const fingerprint = createHash('sha256').update(JSON.stringify([p.id, text, replyTo, f?.name || '', f?.mime || ''])).update(f?.data || Buffer.alloc(0)).digest('hex');
+    db.tx(() => expireAttempts(p.id));
+    let fid = null, prepared;
+    try { prepared = db.tx(() => {
+      const existing = db.get('SELECT * FROM smtp_attempts WHERE operation_id = ?', operation);
+      if (existing) { if (existing.thread_id !== p.id || existing.fingerprint !== fingerprint) throw operationError('OPERATION_CONFLICT', 'معرّف العملية مستخدم لرد مختلف'); return { existing }; }
+      const active = db.get("SELECT * FROM smtp_attempts WHERE thread_id = ? AND fingerprint = ? AND state IN ('pending','uncertain') ORDER BY CASE state WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 1", p.id, fingerprint);
+      if (active?.state === 'pending') throw operationError('DELIVERY_IN_PROGRESS', 'إرسال الرد نفسه قيد المعالجة');
+      const legacy = db.all("SELECT m.file_id FROM messages m LEFT JOIN smtp_attempts a ON a.message_id = m.id WHERE m.thread_id = ? AND m.sender = 'team' AND m.body = ? AND m.reply_to = ? AND m.mail_status = 'pending' AND a.message_id IS NULL", p.id, text, replyTo).some(m => {
+        if (!m.file_id) return !f;
+        if (!f) return false;
+        const info = fileRow(m.file_id), data = store.read(m.file_id);
+        return !!(info && info.name === f.name && info.mime === f.mime && (!data || data.equals(f.data)));
+      });
+      if ((active?.state === 'uncertain' || legacy) && b.acknowledge_uncertain !== 'true' && b.acknowledge_uncertain !== true) throw operationError('DUPLICATE_DELIVERY_RISK', 'قد يكون الرد السابق أُرسل. أكّد احتمال التكرار قبل إعادة الإرسال.');
+      const t = now(), id = randomUUID(), author = u.display_name || u.username, lease = new Date(Date.now() + SEND_DEADLINE_MS + 45000).toISOString();
+      fid = f ? store.save(db, f) : null;
       db.run('INSERT INTO messages (id, thread_id, sender, author, body, reply_to, file_id, mail_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, p.id, 'team', author, text, quoted ? quoted.id : '', fid, 'pending', t);
+      db.run('INSERT INTO smtp_attempts (operation_id, thread_id, message_id, fingerprint, state, lease_until, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', operation, p.id, id, fingerprint, 'pending', lease, t, t);
       db.run('UPDATE threads SET unread = 0, last_text = ?, last_from = ?, updated_at = ? WHERE id = ?', (text || (f ? '📎 ' + f.name : '')).slice(0, 200), 'team', t, p.id);
-    });
-    // يصل الرد إلى العميل من بريد الشركة، إن كان خادم البريد مضبوطًا
-    let status = 'not_configured', err = '';
+      return { id, lease };
+    }); } catch (e) { if (fid) store.remove(fid); throw e; }
+    if (prepared.existing) { const m = db.get('SELECT * FROM messages WHERE id = ?', prepared.existing.message_id); return { operation_id: operation, message: rowMsg(m, fileRow(m.file_id)), replayed: true }; }
+    let result = { state: 'not_configured', code: '' };
     if (mailReady()) {
       const { from, fromName } = mailFrom(), en = th.lang === 'en';
       const q = quoted ? (en ? '\n\n— In reply to your message:\n> ' : '\n\n— ردًا على رسالتك:\n> ') + String(quoted.body || '').slice(0, 600).replace(/\n/g, '\n> ') : '';
-      try { await sendMail(smtp, { from, fromName, to: th.email, subject: en ? 'Saintra: reply to your request' : 'ساينترا: رد على طلبك', text: (text || (en ? 'Please find the attached file.' : 'تجد الملف المرفق.')) + q, attachment: f ? { name: f.name, mime: f.mime, data: f.data } : null }); status = 'sent'; }
-      catch (e) { status = 'failed'; err = String(e.message || e).slice(0, 300); }
+      result = await sendMail(smtp, { from, fromName, to: th.email, subject: en ? 'Saintra: reply to your request' : 'ساينترا: رد على طلبك', text: (text || (en ? 'Please find the attached file.' : 'تجد الملف المرفق.')) + q, messageId: '<' + prepared.id + '@saintra.local>', attachment: f ? { name: f.name, mime: f.mime, data: f.data } : null });
     }
-    db.run('UPDATE messages SET mail_status = ?, mail_error = ? WHERE id = ?', status, err, id);
-    return { message: rowMsg(db.get('SELECT * FROM messages WHERE id = ?', id), fileRow(fid)) };
+    db.tx(() => {
+      const current = db.get('SELECT * FROM smtp_attempts WHERE operation_id = ?', operation);
+      if (!current || current.state !== 'pending') return;
+      if (current.lease_until <= now()) result = { state: 'uncertain', code: 'SMTP_UNCERTAIN' };
+      db.run('UPDATE smtp_attempts SET state = ?, updated_at = ? WHERE operation_id = ? AND state = ?', result.state, now(), operation, 'pending');
+      db.run('UPDATE messages SET mail_status = ?, mail_error = ? WHERE id = ?', result.state, result.code, prepared.id);
+    });
+    const m = db.get('SELECT * FROM messages WHERE id = ?', prepared.id);
+    return { operation_id: operation, message: rowMsg(m, fileRow(m.file_id)), replayed: false };
   });
   on('GET', '/api/admin/files/:id', (req, res, p) => { auth(req, 'messages'); const f = fileRow(p.id), data = f && store.read(f.id); if (!data) throw new HttpError(404, 'الملف غير موجود');
     res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': data.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }); res.end(data); });
@@ -336,15 +376,15 @@ export function createApp({ db, config }) {
         const out = await r.fn(req, res, m.groups || {}, url); if (!res.headersSent && out !== undefined) send(res, 200, out); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'المسار غير موجود');
       if (await serveStatic(req, res, url.pathname)) return;
-      const dashboardPage = /^\/dashboard\/(?:overview|messages|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|general))\/?$/.test(url.pathname);
+      const dashboardPage = /^\/dashboard\/(?:overview|messages|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|contact|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|general))\/?$/.test(url.pathname);
       if (dashboardPage && await serveStatic(req, res, '/dashboard/index.html')) return;
       // Serve the public entry point only for public page URLs, never for API or missing assets.
-      const publicPage = /^\/(?:projects(?:\/[^/]+)?|services|enterprise|roadmap|about|careers|tech|faq|privacy|terms)\/?$/.test(url.pathname);
+      const publicPage = /^\/(?:projects(?:\/[^/]+)?|services|enterprise|roadmap|about|careers|tech|faq|privacy|terms|contact)\/?$/.test(url.pathname);
       const htmlPage = !/\.[^/]+\/?$/.test(url.pathname) || /\btext\/html\b/i.test(req.headers.accept || '');
       if (publicPage && htmlPage && await serveStatic(req, res, '/index.html')) return;
       send(res, 404, { error: 'غير موجود' });
     } catch (e) {
-      if (e instanceof HttpError) return send(res, e.status, { error: e.message }, e.extra || {});
+      if (e instanceof HttpError) return send(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) }, e.extra || {});
       console.error(e); send(res, 500, { error: 'خطأ في الخادم' });
     }
   };

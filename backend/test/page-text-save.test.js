@@ -1,3 +1,4 @@
+import { FUNCTIONAL_MESSAGE_KEYS } from '../src/functional-messages.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ function saveHarness(includeValues = false) {
   const settingRow = { querySelector: s => s === '[data-set]' ? setting : null };
   const section = { querySelectorAll: s => s === '.fr' ? [row, ...(includeValues ? [numRow, settingRow] : [])] : [] };
   const context = {
-    DB: { texts: {}, pageTextDrafts: {}, pageTextBases: {}, pageTextConflicts: {}, applicationDrafts: [], applications: [], nums: {}, settings: {}, projects: [], services: [] },
+    FUNCTIONAL_MESSAGE_KEYS, DB: { texts: {}, pageTextDrafts: {}, pageTextBases: {}, pageTextConflicts: {}, applicationDrafts: [], applications: [], nums: {}, settings: {}, projects: [], services: [] },
     id: 'home', cur: 'page:home', st: 0, clearTimeout() {}, secEl: () => section, rerender() {},
     en: () => 'Original title', save() {}, toast: text => messages.push(text), reportNotReady: () => messages.push('لم يُنشر؛ يلزم تسجيل الدخول'), online: () => false, ready: () => false, confirm: () => true, tr: x => x,
     API: { token: 'test', url: 'http://example.test' }, TOKKEY: 'test', sessionStorage: { setItem() {} }, setConn() {}, can: () => false, mapOrder: x => x, preserveLocalData() {}, fresh: () => ({ settings: {} }), storedBackend: '', serverReady: false
@@ -135,7 +136,7 @@ test('public content explicitly represents empty lists', () => {
 
 test('confirmed hero content is rendered in Arabic and English', () => {
   const content = buildContent({ texts: { [hero]: { ar: 'عنوان عربي محفوظ', en: 'Edited title' } } }, [], []);
-  const text = { nodeType: 3, data: hero, parentElement: { tagName: 'H1' } };
+  const text = { nodeType: 3, data: hero, parentElement: { tagName: 'H1', closest: () => null } };
   const ctx = { window: { __I18N: { ...content.i18n }, SAINTRA_CONTENT: content }, document: { documentElement: { lang: 'ar' } }, projectText: s => s };
   const start = site.indexOf('  const D = window.__I18N || {}, root = document.documentElement');
   const end = site.indexOf('  function initials() {', start);
@@ -143,4 +144,174 @@ test('confirmed hero content is rendered in Arabic and English', () => {
   vm.runInContext(site.slice(start, end) + '\nthis.applyText = doText; this.restore = () => { orig.forEach((v, n) => { n.data = v; }); orig.clear(); };', ctx);
   ctx.applyText(text); assert.equal(text.data, 'عنوان عربي محفوظ');
   ctx.restore(); ctx.document.documentElement.lang = 'en'; ctx.applyText(text); assert.equal(text.data, 'Edited title');
+});
+
+test('contact CTA content has independent defaults and bilingual saved values', () => {
+  const key = 'home:contact-cta:button';
+  const content = buildContent({ texts: { [key]: { ar: 'ابدأ مشروعك', en: 'Custom CTA' } } }, [], []);
+  assert.equal(content.i18n[key], 'Custom CTA'); assert.notEqual(content.i18n['ابدأ مشروعك'], 'Custom CTA');
+  const el = { dataset: { contentKey: key }, textContent: '' }, root = { lang: 'ar' };
+  const context = { window: { SAINTRA_CONTENT: content }, document: { querySelectorAll: () => [el] }, isEN: () => root.lang === 'en' };
+  const start = site.indexOf('  const keyedDefaults = '), end = site.indexOf('  function apply() {', start);
+  vm.createContext(context); vm.runInContext(site.slice(start, end) + '\nthis.applyKeyed = applyKeyed;', context);
+  context.applyKeyed(); assert.equal(el.textContent, 'ابدأ مشروعك'); root.lang = 'en'; context.applyKeyed(); assert.equal(el.textContent, 'Custom CTA');
+  context.window.SAINTRA_CONTENT = {}; context.applyKeyed(); assert.equal(el.textContent, 'Start Your Project');
+});
+
+test('contact editor retains existing keys and the public form is unique', () => {
+  const seed = JSON.parse(dashboard.match(/^const SEED = (.*);$/m)[1]);
+  const contact = seed.tabs.find(t => t.id === 'contact'); assert.ok(contact);
+  assert.ok(contact.sections.some(s => s.fields.some(f => f.k === 'ملف مرفق (اختياري)')));
+  assert.ok(!seed.tabs.find(t => t.id === 'home').sections.some(s => s.fields.some(f => f.k === 'ملف مرفق (اختياري)')));
+  const home = seed.tabs.find(t => t.id === 'home'); assert.equal(home.sections.flatMap(s => s.fields).filter(f => f.k.startsWith('home:contact-cta:')).length, 3);
+  assert.equal((site.match(/id="form"/g) || []).length, 1); assert.match(site, /<main id="contactPage" hidden>[\s\S]*id="fFile"[\s\S]*<\/main>/);
+});
+
+
+test('contact form preserves failed inputs and shows a temporary localized success toast', async () => {
+  const start = site.indexOf('/* نموذج التواصل:'), end = site.indexOf('/* لوحة البحث */', start);
+  const elements = {}, events = {}, calls = []; let resets = 0, timeout, response = { ok: false, data: { error: 'failed' } };
+  for (const id of ['fFile','fFileName','fFileX','fMsgOut','fSend','fName','fEmail','fPhone','fCC','fMsg','fSvc','fWebsite','eName','eEmail','ePhone','eMsg','eFile','form','contactToast','contactToastText','contactToastClose']) {
+    elements[id] = { value: '', textContent: '', hidden: id === 'contactToast', files: [], addEventListener(type, cb) { events[id + ':' + type] = cb; }, setAttribute(k,v) { this[k] = v; }, focus() {} };
+  }
+  elements.form.reset = () => { resets++; elements.fFile.files = []; elements.fMsg.value = ''; };
+  elements.fName.value = 'Test User'; elements.fEmail.value = 'test@example.com'; elements.fPhone.value = '944123456'; elements.fCC.value = '+963';
+  const context = { window: {}, CODE_I18N: {}, $: id => elements[id], API: () => 'http://example.test', syncContactServiceClear() {}, clearTimeout() {}, setTimeout: fn => { timeout = fn; return 1; }, FormData: class { append() {} }, fetch: async (...args) => { calls.push(args); return { ok: response.ok, json: async () => response.data }; } };
+  vm.runInNewContext(site.slice(start, end), context);
+  elements.fMsg.value = '  '; await events['form:submit']({ preventDefault() {} }); assert.equal(calls.length, 0); assert.ok(elements.eMsg.textContent);
+  elements.fMsg.value = 'x'; elements.fFile.files = [{ name: 'test.pdf', size: 10 }];
+  await events['form:submit']({ preventDefault() {} }); assert.equal(resets, 0); assert.equal(elements.fMsg.value, 'x'); assert.equal(elements.fFile.files.length, 1); assert.equal(elements.contactToast.hidden, true);
+  response = { ok: true, data: {} }; await events['form:submit']({ preventDefault() {} }); assert.equal(resets, 0); assert.equal(elements.fFile.files.length, 1);
+  const helper = 'اختر ملفًا: وورد، PDF، إكسل، باوربوينت أو صورة، حتى 10 ميغابايت'; context.window.SAINTRA_CONTENT = { ar: { [helper]: 'نص مساعد محفوظ' } };
+  response = { ok: true, data: { ok: true } }; await events['form:submit']({ preventDefault() {} }); assert.equal(resets, 1); assert.equal(elements.fFile.files.length, 0); assert.equal(elements.fMsgOut.textContent, ''); assert.equal(elements.contactToast.hidden, false); assert.equal(elements.fFileName.textContent, 'نص مساعد محفوظ');
+  assert.equal(elements.contactToastText.textContent, 'تم إرسال رسالتك بنجاح');
+  context.window.__isEN = () => true; context.window.__tx = () => 'edited content'; context.window.__contactToastLanguage();
+  assert.equal(elements.contactToastText.textContent, 'Message sent successfully'); assert.equal(elements.contactToastClose['aria-label'], 'Dismiss notification');
+  events['contactToastClose:click'](); assert.equal(elements.contactToast.hidden, true); assert.equal(elements.contactToastText.textContent, '');
+  elements.fMsg.value = 'x'; await events['form:submit']({ preventDefault() {} }); assert.equal(elements.contactToast.hidden, false); timeout(); assert.equal(elements.contactToast.hidden, true);
+  assert.match(site, /\.contactToast\{[^}]*inset-inline-end:20px/); assert.match(site, /id="contactToastClose"/);
+});
+
+test('project links use their direct project routes', () => {
+  assert.match(site, /href="\/projects">استكشف منتجاتنا<\/a>/);
+  const pages = JSON.parse(site.match(/window\.__PGDATA=(\{.*\});<\/script>/)[1]);
+  assert.equal(pages.pages.find(p => p.id === 'enterprise').cta2[1], '/projects/aman');
+});
+
+
+test('contact dashboard groups editable content and excludes functional messages', () => {
+  const seed = JSON.parse(dashboard.match(/^const SEED = (.*);$/m)[1]);
+  const contact = seed.tabs.find(t => t.id === 'contact');
+  assert.deepEqual(contact.sections.map(s => s.title), ['مقدمة الصفحة','نموذج التواصل: التسميات','نموذج التواصل: النصوص التوضيحية','نموذج التواصل: نص الزر']);
+  const fields = seed.tabs.flatMap(t => t.sections.flatMap(sec => sec.fields.map(f => f.k)));
+  for (const key of ['جارٍ الإرسال…','وصلت رسالتك. سنرد عليك على بريدك الإلكتروني قريبًا.','يرجى كتابة الاسم','اكتب اسمك الكامل.']) assert.ok(!fields.includes(key));
+  assert.ok(fields.includes('الاسم الكامل')); assert.ok(fields.includes('إرسال'));
+  const helpers = contact.sections.find(x => x.title === 'نموذج التواصل: النصوص التوضيحية').fields.map(x => x.k); assert.ok(helpers.some(k => k.startsWith('اختر ملفًا:')));
+  assert.ok(!contact.sections.flatMap(x => x.fields).some(x => ['منتج من منتجات ساينترا', 'شراكة أو استثمار'].includes(x.k)));
+});
+
+test('contact introduction remains outside the existing animated form card', () => {
+  const main = site.match(/<main id="contactPage" hidden>([\s\S]*?)<\/main>/)[1];
+  assert.match(main, /class="contact-intro"[\s\S]*?<h1>[\s\S]*?<\/div>[\s\S]*?class="final"[\s\S]*?id="contactCv"[\s\S]*?<form class="form"/);
+  assert.match(site, /#contactPage \.final\{max-width:880px/);
+});
+
+test('reply status icons distinguish actual outcomes and localize tooltips', () => {
+  const start = dashboard.indexOf('const TK = {'), end = dashboard.indexOf('const SVG = {', start);
+  const ctx = { esc: x => x, tr: x => 'EN:' + x };
+  vm.runInNewContext(dashboard.slice(start,end) + '\nthis.mailStatusIcon = mailStatusIcon;', ctx);
+  const cases = [['sent','ok','لا يؤكد'],['failed','bad','فشل'],['not_configured','bad','غير مضبوط'],['uncertain','warn','غير مؤكدة'],['pending','','جارٍ']];
+  for (const [state, color, label] of cases) { const icon = ctx.mailStatusIcon(state); assert.match(icon, /role="img"/); assert.ok(icon.includes('EN:')); assert.ok(icon.includes(label)); if (color) assert.ok(icon.includes('class="tk ' + color + '"')); }
+  assert.match(ctx.mailStatusIcon('failed'), /<circle/); assert.match(ctx.mailStatusIcon('failed'), /M8 4\.5v4/);
+  assert.match(ctx.mailStatusIcon('uncertain'), /<circle/); assert.match(ctx.mailStatusIcon('uncertain'), /M6\.5 6/);
+  assert.match(ctx.mailStatusIcon('pending'), /M8 5v3\.2/);
+  assert.equal(ctx.mailStatusIcon('unknown'), '');
+});
+
+test('functional form messages use code translations rather than stored overrides', () => {
+  const key = 'يرجى كتابة الاسم';
+  const content = buildContent({ texts: { [key]: { ar: 'تعديل مخزن', en: 'Edited message' } } }, [], []);
+  const text = { nodeType: 3, data: key, parentElement: { tagName: 'SPAN', closest: selector => selector === '#form .err,#form .fmsg' } };
+  const ctx = { window: { __I18N: { ...content.i18n }, SAINTRA_CONTENT: content }, CODE_I18N: { [key]: 'Enter your name' }, document: { documentElement: { lang: 'ar' } }, projectText: s => s };
+  const start = site.indexOf('  const D = window.__I18N || {}, root = document.documentElement');
+  const end = site.indexOf('  function initials() {', start);
+  vm.createContext(ctx); vm.runInContext(site.slice(start, end) + '\nthis.applyText = doText;', ctx);
+  ctx.applyText(text); assert.equal(text.data, key);
+  ctx.document.documentElement.lang = 'en'; ctx.applyText(text); assert.equal(text.data, 'Enter your name');
+});
+
+
+test('functional message catalog covers all page editors without blocking editable fields', () => {
+  const match = dashboard.match(/const FUNCTIONAL_MESSAGE_KEYS = new Set\((\[.*?\])\);/); assert.ok(match);
+  assert.deepEqual(new Set(JSON.parse(match[1])), FUNCTIONAL_MESSAGE_KEYS);
+  const seed = JSON.parse(dashboard.match(/^const SEED = (.*);$/m)[1]);
+  for (const tab of seed.tabs) for (const section of tab.sections) for (const field of section.fields) assert.equal(FUNCTIONAL_MESSAGE_KEYS.has(field.k), false, tab.id + ': ' + field.k);
+  for (const k of ['يرجى كتابة الاسم','اكتب رقم هاتف صحيحًا.','تم الحفظ بنجاح','صيغة JSON غير صالحة','حُفظ الرد وقبله خادم البريد للإرسال']) assert.equal(FUNCTIONAL_MESSAGE_KEYS.has(k), true, k);
+});
+
+test('legacy functional drafts remain local through server pull', async () => {
+  const { context: c } = saveHarness(), key = 'يرجى كتابة الاسم', draft = { ar: 'مسودة قديمة', en: 'Legacy draft' };
+  c.DB.pageTextDrafts[key] = draft; c.DB.pageTextBases[key] = null;
+  c.api = async (_method, path) => path === '/api/auth/me' ? { user: { role: 'super' } } : path === '/api/admin/content' ? { content: { texts: {} }, revision: 'r1' } : { items: [] };
+  c.can = () => true; c.pushContent = async () => { throw new Error('functional draft must not be sent'); };
+  await c.pull(); assert.equal(c.DB.pageTextDrafts[key].ar, 'مسودة قديمة'); assert.equal(c.DB.pageTextBases[key], null); assert.equal(c.DB.pageTextConflicts[key], undefined);
+});
+
+test('dashboard export excludes functional overrides and keeps ordinary content', () => {
+  const start = dashboard.indexOf('function buildContent() {'), end = dashboard.indexOf('async function download(', start);
+  const key = 'تم الحفظ بنجاح', title = 'عنوان عادي';
+  const c = { FUNCTIONAL_MESSAGE_KEYS, en: () => '', DB: { texts: { [key]: { ar: 'رسالة', en: 'Message' }, [title]: { ar: 'عنوان', en: 'Title' } }, projects: [], services: [], departments: [], faq: [], settings: {}, nums: {} } };
+  vm.createContext(c); vm.runInContext(dashboard.slice(start,end) + '\nthis.exportContent = buildContent;', c);
+  const result = c.exportContent(); assert.equal(result.ar[key], undefined); assert.equal(result.i18n[key], undefined); assert.equal(result.i18n[title], 'Title');
+});
+
+
+test('functional literals in public, dashboard, and backend message paths are catalogued', () => {
+  const sources = [site, dashboard, ...['app.js','validate.js','files.js'].map(name => readFileSync(join(root, 'backend', 'src', name), 'utf8'))];
+  for (const source of sources) {
+    const patterns = [/(?:toast|confirm|alert|T|Error|HttpError)\(\s*(?:tr\(\s*)?(?:\d+\s*,\s*)?(['"])((?:\\.|(?!\1)[^\\])*)\1/g, /\berror:\s*(['"])((?:\\.|(?!\1)[^\\])*)\1/g];
+    for (const pattern of patterns) for (const match of source.matchAll(pattern)) {
+      const message = match[2]; if (!/[\u0600-\u06ff]/.test(message) || message.trim() !== message) continue;
+      assert.equal(FUNCTIONAL_MESSAGE_KEYS.has(message), true, message);
+    }
+  }
+});
+
+
+test('contact service options follow the published service list and bilingual names', () => {
+  const codeStart = site.indexOf('if (Array.isArray(CONTENT.services))'), codeEnd = site.indexOf('if (PGD && Array.isArray(CONTENT.faq))', codeStart);
+  const serviceLine = site.slice(codeStart, site.indexOf('\n', codeStart));
+  const start = site.indexOf("const serviceSelect = $('fSvc');"), end = site.indexOf('/* شبكة الاختبارات', start);
+  function render(rows) {
+    const content = buildContent({}, [], rows), children = [], events = {}, select = { value: '', replaceChildren: (...els) => { children.splice(0, children.length, ...els); }, append: el => children.push(el), querySelectorAll: () => children.filter(x => x.dataset.serviceOption !== undefined), addEventListener: (type, cb) => { events.select = cb; } }, clear = { hidden: true, addEventListener: (type, cb) => { events.clear = cb; } };
+    const c = { CONTENT: content, SVC: [['قديم','وصف','icon']], window: { __I18N: content.i18n }, document: { createElement: () => ({ value: '', textContent: '', dataset: {} }) }, $: id => id === 'fSvc' ? select : clear };
+    vm.createContext(c); vm.runInContext(serviceLine + '\n' + site.slice(start,end) + '\nthis.labels = updateContactServiceLabels;', c); return { c, children, select, clear, events };
+  }
+  const initial = render([{ name: 'خدمة أولى', name_en: 'First service' }, { name: 'خدمة ثانية', name_en: 'Second service' }]);
+  assert.deepEqual(initial.children.map(x => x.value), ['', 'خدمة أولى', 'خدمة ثانية']); assert.equal(initial.children[0].disabled, true); assert.equal(initial.children[0].defaultSelected, true);
+  initial.select.value = 'خدمة أولى'; initial.events.select(); assert.equal(initial.clear.hidden, false); initial.events.clear(); assert.equal(initial.select.value, ''); assert.equal(initial.clear.hidden, true);
+  initial.c.labels(true); assert.equal(initial.clear.textContent, 'Clear selection'); assert.deepEqual(initial.children.slice(1).map(x => x.textContent), ['First service', 'Second service']);
+  assert.deepEqual(initial.children.slice(1).map(x => x.value), ['خدمة أولى', 'خدمة ثانية']);
+  initial.c.labels(false); assert.deepEqual(initial.children.slice(1).map(x => x.textContent), ['خدمة أولى', 'خدمة ثانية']);
+  const edited = render([{ name: 'خدمة معدلة', name_en: 'Edited service' }, { name: '<img onerror=x>', name_en: 'Added service' }]);
+  assert.deepEqual(edited.children.slice(1).map(x => x.textContent), ['خدمة معدلة', '<img onerror=x>']); edited.c.labels(true); assert.equal(edited.children[2].textContent, 'Added service');
+  assert.equal(render([]).children.length, 1); assert.ok(!initial.children.some(x => ['منتج من منتجات ساينترا', 'شراكة أو استثمار'].includes(x.value)));
+  assert.match(site, /const svCards = on => SVC\.slice/);
+});
+
+test('last-message previews fetch actual status without marking messages read', async () => {
+  const start = dashboard.indexOf('async function withLastMailStatuses('), end = dashboard.indexOf('/* مصدر البيانات:', start), calls = [];
+  const c = { online: () => true, liveOn: () => false, api: async (_method, path) => { calls.push(path); if (path.includes('/broken?')) throw new Error('offline'); const state = path.includes('/sent?') ? 'sent' : 'uncertain'; return { messages: [{ sender: 'client' }, { sender: 'team', mail_status: state }] }; } };
+  vm.createContext(c); vm.runInContext(dashboard.slice(start,end) + '\nthis.hydrate = withLastMailStatuses;', c);
+  const result = await c.hydrate([{ id: 'sent', last_from: 'team' }, { id: 'pending', last_from: 'team' }, { id: 'broken', last_from: 'team' }, { id: 'client', last_from: 'client' }]);
+  assert.equal(result[0].last_mail_status, 'sent'); assert.equal(result[1].last_mail_status, 'uncertain'); assert.equal(result[2].last_mail_status, undefined); assert.equal(result[3].last_mail_status, undefined);
+  assert.equal(calls.length, 3); assert.ok(calls.every(path => path.endsWith('?peek=1')));
+});
+
+test('conversation previews render the last message actual status icon', () => {
+  const iconStart = dashboard.indexOf('const TK = {'), iconEnd = dashboard.indexOf('const SVG = {', iconStart), listStart = dashboard.indexOf('function drawList() {'), listEnd = dashboard.indexOf('async function openThread(', listStart);
+  const nodes = { mf: {}, ml: {} }, c = { tr: x => x, esc: x => String(x), $: id => nodes[id], avBg: () => '', initial: () => 'A', listTime: () => '', online: () => true, liveOn: () => false,
+    MSG: { counts: { all: 3, unread: 0, starred: 0 }, filter: 'all', q: '', cur: null, threads: [{ id: 'sent', name: 'A', email: 'a', last_from: 'team', last_mail_status: 'sent' }, { id: 'uncertain', name: 'B', email: 'b', last_from: 'team', last_mail_status: 'uncertain' }, { id: 'unknown', name: 'C', email: 'c', last_from: 'team' }] } };
+  vm.createContext(c); vm.runInContext(dashboard.slice(iconStart,iconEnd) + '\n' + dashboard.slice(listStart,listEnd) + '\nthis.render = drawList;', c); c.render();
+  const html = nodes.ml.innerHTML; assert.match(html, /data-t="sent"[\s\S]*?class="tk ok"/); assert.match(html, /data-t="uncertain"[\s\S]*?class="tk warn"/); assert.doesNotMatch(html.slice(html.indexOf('data-t="unknown"')), /class="tk /);
 });

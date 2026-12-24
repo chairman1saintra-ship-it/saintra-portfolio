@@ -1,8 +1,10 @@
+import { FUNCTIONAL_MESSAGE_KEYS } from './functional-messages.js';
+
 // يبني من قاعدة البيانات الملف نفسه الذي تصدّره اللوحة (content.js) ويقرؤه الموقع.
 export function buildContent(doc, projects, services, { apiUrl = '' } = {}) {
   doc = doc || {};
   const ar = {}, i18n = {}, put = (a, e) => { if (a && e) i18n[a] = e; };
-  for (const [k, v] of Object.entries(doc.texts || {})) { const a = (v.ar || '').trim(), e = (v.en || '').trim(); if (a && a !== k) ar[k] = a; if (e) { put(k, e); put(a || k, e); } }
+  for (const [k, v] of Object.entries(doc.texts || {})) { if (FUNCTIONAL_MESSAGE_KEYS.has(k)) continue; const a = (v.ar || '').trim(), e = (v.en || '').trim(); if (a && a !== k) ar[k] = a; if (e) { put(k, e); if (!k.startsWith('home:contact-cta:')) put(a || k, e); } }
   const out = { version: 2, generated: new Date().toISOString(), ar, i18n, nums: { ...(doc.nums || {}) } };
   { const used = new Set(); out.projects = projects.map(p => { put(p.name, p.name_en); put(p.kind, p.kind_en); put(p.desc, p.desc_en); const d = p.details || {}; if (d.long) put(d.long, d.long_en);
     let slug = String(p.name_en || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || String(p.id || '').slice(0, 8) || 'p'; while (used.has(slug)) slug += '-2'; used.add(slug);

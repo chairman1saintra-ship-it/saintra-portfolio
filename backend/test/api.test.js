@@ -1,3 +1,4 @@
+import { FUNCTIONAL_MESSAGE_KEYS } from '../src/functional-messages.js';
 // اختبارات الواجهة: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,6 +80,40 @@ test('المحتوى: الحفظ من اللوحة ويظهر في content.js', 
   const context = { window: {} }; vm.runInNewContext(js.data, context); assert.equal(context.window.SAINTRA_CONTENT.ar['نبني المستقبل الرقمي لسوريا'], 'نبني مستقبلًا رقميًا'); assert.equal(context.window.SAINTRA_CONTENT.i18n['نبني مستقبلًا رقميًا'], 'We build a digital future');
 });
 
+test('contact CTA saves in SQLite and is delivered independently in public content', async () => {
+  const before = (await req('GET', '/api/admin/content')).data;
+  const key = 'home:contact-cta:button';
+  const texts = { ...before.content.texts, [key]: { ar: 'ابدأ مشروعك', en: 'Custom contact button' } };
+  assert.equal((await req('PUT', '/api/admin/content', { texts }, { 'If-Match': before.revision })).status, 200);
+  assert.equal(JSON.parse(db.get("SELECT value FROM content WHERE key = 'site'").value).texts[key].en, 'Custom contact button');
+  const publicContent = (await req('GET', '/api/content')).data;
+  assert.equal(publicContent.ar[key], 'ابدأ مشروعك'); assert.equal(publicContent.i18n[key], 'Custom contact button');
+  assert.notEqual(publicContent.i18n['ابدأ مشروعك'], 'Custom contact button');
+  const exported = (await req('GET', '/content.js')).data; const ctx = { window: {} }; vm.runInNewContext(exported, ctx);
+  assert.equal(ctx.window.SAINTRA_CONTENT.i18n[key], 'Custom contact button');
+  assert.equal((await req('PUT', '/api/admin/content', { texts: before.content.texts })).status, 200);
+});
+
+test('content updates preserve old functional keys and cannot create or change them', async () => {
+  const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'");
+  const original = JSON.parse(row.value), old = structuredClone(original), keys = [...FUNCTIONAL_MESSAGE_KEYS];
+  old.texts ||= {}; for (let i = 0; i < keys.length; i += 2) old.texts[keys[i]] = { ar: 'قيمة قديمة', en: 'Existing value' };
+  db.run("UPDATE content SET value = ? WHERE key = 'site'", JSON.stringify(old));
+  try {
+    const incoming = Object.fromEntries(keys.map(k => [k, { ar: 'تغيير', en: 'Changed' }]));
+    incoming['عنوان تجريبي قابل للتحرير'] = { ar: 'عنوان جديد', en: 'Editable title' };
+    const result = await req('PUT', '/api/admin/content', { texts: incoming }); assert.equal(result.status, 200);
+    const saved = JSON.parse(db.get("SELECT value FROM content WHERE key = 'site'").value).texts;
+    for (let i = 0; i < keys.length; i++) assert.deepEqual(saved[keys[i]], i % 2 === 0 ? old.texts[keys[i]] : undefined, keys[i]);
+    assert.equal(saved['عنوان تجريبي قابل للتحرير'].en, 'Editable title');
+    const publicContent = (await req('GET', '/api/content')).data;
+    for (const key of ['يرجى كتابة الاسم', 'تم الحفظ بنجاح']) { assert.equal(publicContent.ar[key], undefined); assert.equal(publicContent.i18n[key], undefined); }
+    assert.equal(publicContent.ar['عنوان تجريبي قابل للتحرير'], 'عنوان جديد');
+    const omitted = await req('PUT', '/api/admin/content', { texts: {} }); assert.equal(omitted.status, 200);
+    assert.deepEqual(omitted.data.content.texts[keys[0]], old.texts[keys[0]]);
+  } finally { db.run("UPDATE content SET value = ?, updated_at = ? WHERE key = 'site'", row.value, row.updated_at); }
+});
+
 test('conditional content and record updates reject stale revisions without data loss', async () => {
   const first = (await req('GET', '/api/admin/content')).data;
   const changed = await req('PUT', '/api/admin/content', { texts: { hero: { ar: 'الجديد', en: 'New' } } }, { 'If-Match': first.revision });
@@ -110,11 +145,18 @@ test('super-admin restore verifies a backup, detects stale data and rolls back o
     const expected = { content: c.revision }; for (const [k, list] of Object.entries(lists)) expected[k] = list.map(x => [String(x.id), x.updated_at]).sort((a, b) => a[0].localeCompare(b[0]));
     return { expected, backup: { version: 2, texts: {}, nums: {}, departments: [], faq: [], settings: {}, ...c.content, ...lists } };
   }
+  const savedContent = db.get("SELECT value FROM content WHERE key = 'site'"), legacy = JSON.parse(savedContent.value);
+  legacy.texts ||= {}; legacy.texts['يرجى كتابة الاسم'] = { ar: 'قيمة قديمة', en: 'Legacy message' };
+  db.run("UPDATE content SET value = ? WHERE key = 'site'", JSON.stringify(legacy));
   const before = await snapshot(), originalName = before.backup.projects[0].name;
   const invalid = await req('POST', '/api/admin/restore', { ...before, confirm: 'NO' }); assert.equal(invalid.status, 422);
   assert.equal((await req('POST', '/api/admin/restore', { ...before, confirm: 'REPLACE_SUPPORTED_RECORDS' }, { noauth: 1 })).status, 401);
   const changedBackup = structuredClone(before.backup); changedBackup.projects[0].name = 'Restored project'; changedBackup.orders = [{ id: 'legacy-demo-order', arbitrary: 'ignored' }];
+  changedBackup.texts['يرجى كتابة الاسم'] = { ar: 'استبدال', en: 'Replaced' };
+  changedBackup.texts['تم الحفظ بنجاح'] = { ar: 'رسالة جديدة', en: 'New message' };
   const good = await req('POST', '/api/admin/restore', { expected: before.expected, backup: changedBackup, confirm: 'REPLACE_SUPPORTED_RECORDS' }); assert.equal(good.status, 200);
+  const restoredTexts = (await req('GET', '/api/admin/content')).data.content.texts;
+  assert.deepEqual(restoredTexts['يرجى كتابة الاسم'], legacy.texts['يرجى كتابة الاسم']); assert.equal(restoredTexts['تم الحفظ بنجاح'], undefined);
   assert.equal((await req('GET', '/api/admin/projects')).data.items[0].name, 'Restored project');
   const files = readdirSync(join(site, 'backups')); assert.equal(files.length, 1);
   const copy = new DatabaseSync(join(site, 'backups', files[0]), { readOnly: true });
@@ -138,7 +180,7 @@ test('CORS والملفات الثابتة', async () => {
 });
 
 test('direct public page requests serve the site without changing other routes', async () => {
-  for (const path of ['/projects', '/projects/lavie', '/projects/lavie/', '/services', '/enterprise', '/roadmap', '/about', '/careers', '/tech', '/faq', '/privacy', '/terms']) {
+  for (const path of ['/projects', '/projects/lavie', '/projects/lavie/', '/services', '/enterprise', '/roadmap', '/about', '/careers', '/tech', '/faq', '/privacy', '/terms', '/contact']) {
     const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.equal(await r.text(), '<h1>site</h1>', path);
     assert.match(r.headers.get('content-type'), /text\/html/, path);
   }
@@ -146,8 +188,9 @@ test('direct public page requests serve the site without changing other routes',
   assert.equal((await fetch(base + '/projects/name.with.dots', { headers: { Accept: 'text/html' } })).status, 200);
   assert.equal((await fetch(base + '/projects/missing.png', { headers: { Accept: 'image/png' } })).status, 404);
   assert.equal(await (await fetch(base + '/routing.js')).text(), '/* routing asset */');
+  assert.equal(await (await fetch(base + '/routing.js?v=contact-1')).text(), '/* routing asset */');
   assert.equal(await (await fetch(base + '/dashboard/')).text(), '<h1>dashboard</h1>');
-  for (const path of ['/dashboard/overview', '/dashboard/messages', '/dashboard/projects', '/dashboard/roadmap', '/dashboard/services', '/dashboard/departments', '/dashboard/faq', '/dashboard/applications', '/dashboard/users', '/dashboard/settings', ...['home', 'navbar', 'footer', 'services', 'enterprise', 'projects', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'general'].map(id => '/dashboard/pages/' + id)]) {
+  for (const path of ['/dashboard/overview', '/dashboard/messages', '/dashboard/projects', '/dashboard/roadmap', '/dashboard/services', '/dashboard/departments', '/dashboard/faq', '/dashboard/applications', '/dashboard/users', '/dashboard/settings', ...['home', 'navbar', 'footer', 'contact', 'services', 'enterprise', 'projects', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'general'].map(id => '/dashboard/pages/' + id)]) {
     const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.equal(await r.text(), '<h1>dashboard</h1>', path);
   }
   assert.equal((await fetch(base + '/dashboard/pages/home', { method: 'HEAD' })).status, 200);

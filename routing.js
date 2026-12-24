@@ -1,6 +1,6 @@
 // Public page IDs remain stable for dashboard content and old bookmarks.
 (() => {
-  const pages = new Set(['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms']);
+  const pages = new Set(['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'contact']);
   const fromPath = path => {
     const match = String(path).match(/^\/projects\/([^/]+)\/?$/);
     if (match) return 'p/' + match[1];

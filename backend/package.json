@@ -4,12 +4,17 @@
   "private": true,
   "description": "خادم موقع ساينترا ولوحة التحكم: المشاريع والخدمات والمحتوى",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
     "migrate": "node --disable-warning=ExperimentalWarning src/migrate.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "dependencies": {
+    "nodemailer": "10.2.1"
+  }
 }

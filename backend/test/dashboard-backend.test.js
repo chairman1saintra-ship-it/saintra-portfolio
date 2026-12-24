@@ -1,3 +1,4 @@
+import { FUNCTIONAL_MESSAGE_KEYS } from '../src/functional-messages.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,7 +50,7 @@ test('a fresh dashboard signs in to the discovered backend and syncs a safe draf
     const key = 'hero-auth-integration', draft = { ar: 'عنوان الاختبار', en: 'Integration title' };
     let failContent = false;
     const request = (...args) => { if (failContent && String(args[0]).endsWith('/api/admin/content')) { failContent = false; throw new Error('simulated network failure'); } return fetch(...args); };
-    const c = { location: { protocol: 'http:', origin }, APIKEY: 'api', TOKKEY: 'token', KEY: 'dashboard', URL, fetch: request, JSON, Promise,
+    const c = { FUNCTIONAL_MESSAGE_KEYS, location: { protocol: 'http:', origin }, APIKEY: 'api', TOKKEY: 'token', KEY: 'dashboard', URL, fetch: request, JSON, Promise,
       DB: { texts: {}, nums: {}, settings: {}, departments: [], faq: [], projects: [], services: [], applications: [], applicationDrafts: [], pageTextDrafts: { [key]: draft }, pageTextBases: {}, pageTextConflicts: {}, pageValueDrafts: {} },
       uid: () => 'draft-id', localStorage: storage(local), sessionStorage: storage(session), fresh: () => ({ settings: {} }),
       toast: s => messages.push(s), $: () => null, tr: s => s, can: () => true, save() {}, memOnly: false, MSG: {}, clearInterval() {}, setTimeout, showSignIn() {}, renderNav() {}, cur: 'page:home' };
@@ -88,4 +89,51 @@ test('sign-in keeps the current editor and reports failures without clearing the
   vm.createContext(c); vm.runInContext(dashboard.slice(first, last) + '\nthis.show = showSignIn;', c); c.show(); assert.equal(dialog.open, true);
   await form.onsubmit({ preventDefault() {}, target: form }); assert.equal(error.hidden, false); assert.match(error.textContent, /Sign-in failed/); assert.equal(form.elements.p.value, 'password');
   signedIn = true; await form.onsubmit({ preventDefault() {}, target: form }); assert.equal(dialog.open, false); assert.equal(form.elements.p.value, ''); assert.equal(renders, 1); assert.equal(goCount, 0);
+});
+
+
+test('reply operation identifiers survive reloads and recover terminal outcomes', async () => {
+  const start = dashboard.indexOf('const replyOperationKey ='), end = dashboard.indexOf('async function sendReply()', start), store = new Map(), toasts = [];
+  const localStorage = { getItem: k => store.get(k) || null, setItem: (k,v) => store.set(k,v), removeItem: k => store.delete(k) };
+  const c = { API: { url: 'http://site.test' }, localStorage, Uint8Array, crypto: { getRandomValues: b => { b.fill(7); return b; } }, MSG: { msgs: [{ id: 'm1', mail_status: 'pending' }] },
+    api: async () => ({ state: 'uncertain', message: { id: 'm1', mail_status: 'uncertain' } }), toast: x => toasts.push(x) };
+  vm.createContext(c); vm.runInContext(dashboard.slice(start,end) + '\nthis.op = replyOperation; this.recover = recoverReplyOperation;', c);
+  const id = c.op('thread1'); assert.equal(c.op('thread1'), id); assert.equal(store.size, 1);
+  await c.recover('thread1'); assert.equal(c.MSG.msgs[0].mail_status, 'uncertain'); assert.equal(store.size, 0); assert.match(toasts[0], /غير مؤكدة/);
+});
+
+test('dashboard requires acknowledgement before retrying an uncertain reply', async () => {
+  const start = dashboard.indexOf('const replyOperationKey ='), end = dashboard.indexOf('function addSampleThreads()', start), storage = new Map(), calls = [], toasts = [];
+  const localStorage = { getItem: k => storage.get(k) || null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) };
+  const controls = { mtx: { value: 'A reply', style: {} }, mSend: { disabled: false } };
+  let approved = false;
+  const c = { API: { url: 'http://site.test' }, localStorage, Uint8Array, crypto: { getRandomValues: b => { b.fill(8); return b; } },
+    MSG: { busy: false, cur: 'thread1', threads: [{ id: 'thread1' }], msgs: [], reply: null, file: null },
+    $: id => controls[id], liveOn: () => false, online: () => true, tr: x => x, confirm: () => approved,
+    FormData: class { constructor() { this.values = {}; } append(k,v) { this.values[k] = v; } },
+    apiForm: async (_method, _path, fd) => { calls.push({ ...fd.values }); if (!fd.values.acknowledge_uncertain) throw Object.assign(new Error('risk'), { code: 'DUPLICATE_DELIVERY_RISK' }); return { message: { id: 'm2', mail_status: 'sent' } }; },
+    loadThreads: async () => {}, drawList() {}, drawMsgs() {}, drawQuote() {}, drawFile() {}, toast: x => toasts.push(x) };
+  vm.createContext(c); vm.runInContext(dashboard.slice(start,end) + '\nthis.sendReply = sendReply;', c);
+  await c.sendReply(); assert.equal(calls.length, 1); assert.equal(c.MSG.msgs.length, 0); assert.equal(controls.mtx.value, 'A reply'); assert.equal(controls.mSend.disabled, false);
+  approved = true; await c.sendReply(); assert.equal(calls.length, 3); assert.equal(calls[2].acknowledge_uncertain, 'true'); assert.equal(c.MSG.msgs[0].mail_status, 'sent'); assert.equal(storage.size, 0);
+});
+
+
+test('service deletion modal cancels or confirms without changing other deletion flows', async () => {
+  const start = dashboard.indexOf('function confirmServiceDeletion('), end = dashboard.indexOf('/* خارطة المشاريع:', start);
+  let click, onClose, nativeCalls = 0, fail = false; const calls = [], notices = [], name = { textContent: '' };
+  const dialog = { open: false, returnValue: '', addEventListener(_type, fn) { onClose = fn; }, showModal() { this.open = true; }, finish(value) { this.returnValue = value; this.open = false; onClose(); } };
+  const c = { $: id => id === 'serviceDeleteDialog' ? dialog : name, isEn: () => true,
+    DB: { services: [{ id: 's1', name: 'خدمة', name_en: 'Service name', updated_at: 'rev1' }], projects: [{ id: 'p1', name: 'Project' }] },
+    COLS: { services: { remote: 'services' }, projects: { remote: 'projects' } }, document: { addEventListener(_type, fn) { click = fn; } },
+    confirm: () => { nativeCalls++; return false; }, ready: () => true, api: async (...args) => { calls.push(args); if (fail) throw new Error('conflict'); },
+    save() {}, toast: text => notices.push(text), go() {}, pushContent: async () => true, reportNotReady() {} };
+  vm.createContext(c); vm.runInContext(dashboard.slice(start,end), c);
+  const event = id => ({ target: { closest: selector => selector === '[data-del]' ? { dataset: { del: id } } : null } });
+  let pending = click(event('services:s1')); assert.equal(dialog.open, true); assert.equal(name.textContent, 'Service name'); dialog.finish('cancel'); await pending;
+  assert.equal(c.DB.services.length, 1); assert.equal(calls.length, 0); assert.equal(nativeCalls, 0);
+  fail = true; pending = click(event('services:s1')); dialog.finish('delete'); await pending; assert.equal(c.DB.services.length, 1); assert.match(notices.at(-1), /لم يُحذف/);
+  fail = false; pending = click(event('services:s1')); dialog.finish('delete'); await pending; assert.equal(c.DB.services.length, 0); assert.equal(notices.at(-1), 'تم الحذف');
+  assert.equal(calls.at(-1)[0], 'DELETE'); assert.equal(calls.at(-1)[1], '/api/admin/services/s1'); assert.equal(calls.at(-1)[3]['If-Match'], 'rev1');
+  await click(event('projects:p1')); assert.equal(nativeCalls, 1); assert.equal(dialog.open, false); assert.equal(c.DB.projects.length, 1);
 });

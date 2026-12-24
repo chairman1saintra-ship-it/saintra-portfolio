@@ -9,14 +9,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const site = readFileSync(join(root, 'index.html'), 'utf8');
 const routing = readFileSync(join(root, 'routing.js'), 'utf8');
 const routeCode = site.slice(site.indexOf('const routes = window.SAINTRA_ROUTES;'), site.indexOf('renderLocation();', site.indexOf("addEventListener('popstate', renderLocation);")) + 'renderLocation();'.length);
-const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms'];
+const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'contact'];
 
 function harness(initial) {
   const entries = [new URL(initial).href]; let index = 0, current = entries[0];
   const location = {};
   for (const key of ['href', 'pathname', 'hash', 'search', 'origin', 'protocol']) Object.defineProperty(location, key, { get: () => new URL(current)[key] });
-  const events = {}, elements = {};
-  const home = { hidden: false, contains: el => !!el.home }, page = { hidden: true, innerHTML: '', querySelector: () => null };
+  const events = {}, elements = {}, scrolls = [];
+  const home = { hidden: false, contains: el => !!el.home }, page = { hidden: true, innerHTML: '', querySelector: () => null }, contactPage = { hidden: true };
   const element = (id, inHome = false) => elements[id] = { home: inHome, scrolled: 0, classList: { remove() {} }, setAttribute() {}, matches: () => false, focus() {}, scrollIntoView() { this.scrolled++; }, click() { this.clicked = true; } };
   for (const id of ['top', 'contact', 'products']) element(id, true);
   for (const id of ['drawer', 'burger', 'lg-0', 'cat-trade']) element(id);
@@ -24,9 +24,9 @@ function harness(initial) {
     pushState(_state, _title, url) { current = new URL(url, current).href; entries.splice(++index); entries.push(current); },
     replaceState(_state, _title, url) { current = new URL(url, current).href; entries[index] = current; }
   };
-  const doc = { title: '', getElementById: id => elements[id] || null, querySelectorAll: () => [], addEventListener: (name, fn) => { if (name === 'click') events.click = fn; } };
+  const doc = { title: '', documentElement: { lang: 'ar' }, querySelector: () => null, getElementById: id => elements[id] || null, querySelectorAll: () => [], addEventListener: (name, fn) => { if (name === 'click') events.click = fn; } };
   const context = {
-    window: { scrollTo() {} }, document: doc, location, history, URL, home, page,
+    window: { scrollTo(options) { scrolls.push(options); } }, document: doc, location, history, URL, home, page, contactPage,
     byId: Object.fromEntries(pageIds.map(id => [id, { nav: id }])),
     R: Object.fromEntries(pageIds.map(id => [id, () => id])),
     PROJECTS_BG: 'atoms', raf: 0, reduce: true, cancelAnimationFrame() {}, animate() {},
@@ -37,7 +37,7 @@ function harness(initial) {
   vm.runInContext(routing, context);
   vm.runInContext("function projectPage(slug, push) { projectSlugs.push(slug); home.hidden = true; page.hidden = false; page.innerHTML = 'project:' + slug; if (push) setRoute('p/' + encodeURIComponent(slug)); }\n" + routeCode, context);
   return {
-    location, home, page, elements, context,
+    location, home, page, contactPage, elements, context, scrolls,
     click(href, options = {}) {
       const a = { target: options.target || '', getAttribute: () => href, hasAttribute: () => false, closest: () => null };
       const event = { target: { closest: () => a }, button: 0, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}, ...options };
@@ -64,7 +64,7 @@ test('navigation, project links, home anchors, and history use the right URLs', 
   assert.equal(h.page.innerHTML, 'services');
   assert.equal(h.click('/projects').prevented, true); assert.equal(h.location.pathname, '/projects'); assert.equal(h.page.innerHTML, 'products');
   h.click('/projects/lavie'); assert.equal(h.page.innerHTML, 'project:lavie'); assert.equal(h.location.pathname, '/projects/lavie');
-  h.click('#contact'); assert.equal(h.location.pathname, '/'); assert.equal(h.location.hash, '#contact'); assert.equal(h.home.hidden, false); assert.equal(h.elements.contact.scrolled, 1);
+  h.click('#contact'); assert.equal(h.location.pathname, '/contact'); assert.equal(h.location.hash, ''); assert.equal(h.contactPage.hidden, false); assert.equal(h.home.hidden, true);
   h.move(-1); assert.equal(h.location.pathname, '/projects/lavie'); assert.equal(h.page.innerHTML, 'project:lavie');
   h.move(-1); assert.equal(h.location.pathname, '/projects'); assert.equal(h.page.innerHTML, 'products');
   h.move(1); assert.equal(h.page.innerHTML, 'project:lavie');
@@ -76,12 +76,29 @@ test('legacy links and direct section anchors retain their destinations', () => 
   assert.equal(h.location.pathname, '/projects/lavie'); assert.equal(h.location.search, '?lang=en'); assert.equal(h.page.innerHTML, 'project:lavie');
   h.click('#/services'); assert.equal(h.location.pathname, '/services'); assert.equal(h.page.innerHTML, 'services');
   const direct = harness('http://localhost:8787/services#contact');
-  assert.equal(direct.location.pathname, '/'); assert.equal(direct.location.hash, '#contact'); assert.equal(direct.elements.contact.scrolled, 1);
+  assert.equal(direct.location.pathname, '/contact'); assert.equal(direct.location.hash, ''); assert.equal(direct.contactPage.hidden, false);
   const crossPage = harness('http://localhost:8787/about'); crossPage.click('/services#contact');
-  assert.equal(crossPage.location.pathname, '/'); assert.equal(crossPage.location.hash, '#contact'); assert.equal(crossPage.elements.contact.scrolled, 1);
+  assert.equal(crossPage.location.pathname, '/contact'); assert.equal(crossPage.location.hash, ''); assert.equal(crossPage.contactPage.hidden, false);
+  const clean = harness('http://localhost:8787/contact'); assert.equal(clean.contactPage.hidden, false); assert.equal(clean.context.document.title, 'تواصل معنا · ساينترا');
+  const legacy = harness('http://localhost:8787/#/contact'); assert.equal(legacy.location.pathname, '/contact'); assert.equal(legacy.contactPage.hidden, false);
   const legal = harness('http://localhost:8787/privacy#lg-0'); assert.equal(legal.location.pathname, '/privacy'); assert.equal(legal.elements['lg-0'].scrolled, 1);
   legal.click('/privacy#lg-0'); assert.equal(legal.location.pathname, '/privacy'); assert.equal(legal.elements['lg-0'].scrolled, 2);
   const category = harness('http://localhost:8787/projects#cat-trade'); assert.equal(category.page.innerHTML, 'products'); assert.equal(category.elements['cat-trade'].scrolled, 1);
   category.click('/projects#cat-trade'); assert.equal(category.location.pathname, '/projects'); assert.equal(category.elements['cat-trade'].scrolled, 2);
   const encoded = harness('http://localhost:8787/projects/%D8%A7'); assert.equal(encoded.page.innerHTML, 'project:ا');
+});
+
+
+test('contact links render the form without a reload and restore route history', () => {
+  assert.match(site, /<script src="routing\.js\?v=contact-1"><\/script>/);
+  const h = harness('http://localhost:8787/');
+  assert.equal(h.home.hidden, false); assert.equal(h.contactPage.hidden, true);
+  assert.equal(h.click('/contact').prevented, true);
+  assert.equal(h.location.pathname, '/contact'); assert.equal(h.home.hidden, true); assert.equal(h.contactPage.hidden, false); assert.equal(h.page.hidden, true);
+  assert.equal(h.scrolls.at(-1).top, 0); assert.equal(h.scrolls.at(-1).behavior, 'auto');
+  h.move(-1); assert.equal(h.location.pathname, '/'); assert.equal(h.home.hidden, false); assert.equal(h.contactPage.hidden, true);
+  h.move(1); assert.equal(h.location.pathname, '/contact'); assert.equal(h.home.hidden, true); assert.equal(h.contactPage.hidden, false); assert.equal(h.scrolls.at(-1).top, 0);
+  const refresh = harness(h.location.href); assert.equal(refresh.contactPage.hidden, false); assert.equal(refresh.home.hidden, true); assert.equal(refresh.scrolls.at(-1).top, 0);
+  h.click('/services'); assert.equal(h.contactPage.hidden, true); assert.equal(h.page.hidden, false);
+  h.click('/contact'); assert.equal(h.contactPage.hidden, false); assert.equal(h.page.hidden, true); assert.equal(h.scrolls.at(-1).top, 0);
 });
