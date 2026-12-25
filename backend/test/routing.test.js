@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const site = readFileSync(join(root, 'index.html'), 'utf8');
 const routing = readFileSync(join(root, 'routing.js'), 'utf8');
 const routeCode = site.slice(site.indexOf('const routes = window.SAINTRA_ROUTES;'), site.indexOf('renderLocation();', site.indexOf("addEventListener('popstate', renderLocation);")) + 'renderLocation();'.length);
-const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'contact'];
+const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'contact', 'legal'];
 
 function harness(initial) {
   const entries = [new URL(initial).href]; let index = 0, current = entries[0];
@@ -90,7 +90,7 @@ test('legacy links and direct section anchors retain their destinations', () => 
 
 
 test('contact links render the form without a reload and restore route history', () => {
-  assert.match(site, /<script src="routing\.js\?v=contact-1"><\/script>/);
+  assert.match(site, /<script src="routing\.js\?v=legal-1"><\/script>/);
   const h = harness('http://localhost:8787/');
   assert.equal(h.home.hidden, false); assert.equal(h.contactPage.hidden, true);
   assert.equal(h.click('/contact').prevented, true);

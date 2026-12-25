@@ -5,7 +5,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY backend/src/*.js ./src/
 COPY backend/migrations/*.sql ./migrations/
 COPY backend/seed/default-data.json ./seed/
-COPY index.html routing.js logo.png mark.png mark-hd.png /app/public/
+COPY index.html routing.js company.js registration.js registration.css membership.jpg logo.png mark.png mark-hd.png /app/public/
 COPY dashboard/index.html /app/public/dashboard/
 RUN chmod -R a+rX /app/backend /app/public \
     && mkdir -p /app/data && chown node:node /app/data

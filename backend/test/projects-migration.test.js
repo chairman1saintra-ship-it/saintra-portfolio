@@ -24,7 +24,7 @@ test('existing project rows and administrator permissions survive the migration'
     db.run("INSERT INTO orders (customer, phone, items, created_at, updated_at) VALUES ('demo', '', '[]', 'created', 'updated')");
     const before = db.get('SELECT * FROM products WHERE id = ?', 'existing-id');
     const perms = db.get('SELECT perms FROM users WHERE username = ?', 'existing-admin').perms;
-    assert.deepEqual(migrate(db), ['004_rename_projects.sql', '005_applications.sql', '006_remove_orders.sql']);
+    assert.deepEqual(migrate(db), ['004_rename_projects.sql', '005_applications.sql', '006_remove_orders.sql', '007_smtp_attempts.sql']);
     assert.deepEqual(db.get('SELECT * FROM projects WHERE id = ?', 'existing-id'), before);
     assert.equal(db.get('SELECT perms FROM users WHERE username = ?', 'existing-admin').perms, perms);
     assert.deepEqual(JSON.parse(db.get('SELECT perms FROM users WHERE username = ?', 'order-admin').perms), ['settings', 'messages']);

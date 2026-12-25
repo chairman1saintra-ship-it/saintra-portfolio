@@ -2,7 +2,7 @@ name: saintra-tech-site
 services:
   site:
     build: .
-    image: saintra-tech-site-site:89386dc-footer-56fdf1c
+    image: saintra-tech-site-site:banky-registration-v1
     restart: unless-stopped
     init: true
     read_only: true

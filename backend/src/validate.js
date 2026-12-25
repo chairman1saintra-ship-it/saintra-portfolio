@@ -78,8 +78,15 @@ export function contentInput(b) {
   }
   if (b.settings !== undefined) {
     if (!isObj(b.settings)) return { error: 'الإعدادات غير صالحة' };
-    const keys = ['company', 'whatsapp', 'phone', 'email', 'hours', 'priceLabel', 'defaultTheme', 'apiPublic', 'facebook', 'linkedin', 'instagram', 'mailFrom', 'mailFromName', 'siteUrl'];
+    const keys = ['company', 'whatsapp', 'phone', 'email', 'hours', 'priceLabel', 'defaultTheme', 'apiPublic', 'facebook', 'linkedin', 'instagram', 'mailFrom', 'mailFromName', 'siteUrl', 'certificateImage', 'verificationUrl', 'chamberUrl'];
     v.settings = {}; for (const k of keys) if (b.settings[k] !== undefined) { const s = str(b.settings[k]); if (s.length > 300) return { error: 'قيمة إعداد طويلة' }; v.settings[k] = s; }
+    if (v.settings.certificateImage && !/^\/media\/[0-9a-f-]{36}$/.test(v.settings.certificateImage)) return { error: 'مسار الشهادة غير صالح' };
+    for (const k of ['verificationUrl','chamberUrl']) if (v.settings[k]) {
+      try {
+        const u = new URL(v.settings[k]);
+        if (u.protocol !== 'https:' || u.username || u.password) throw Error();
+      } catch { return { error: 'أدخل رابطًا رسميًا يبدأ بـ https://' }; }
+    }
     if (v.settings.mailFrom && !/^[^\s@<>()",;:]{1,64}@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(v.settings.mailFrom)) return { error: 'بريد المرسل غير صالح' };
     for (const k of ['facebook', 'linkedin', 'instagram', 'apiPublic', 'siteUrl']) if (v.settings[k] && !/^https?:\/\/\S+$/.test(v.settings[k])) return { error: 'رابط غير صالح: ' + k };
   }

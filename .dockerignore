@@ -2,6 +2,10 @@
 !Dockerfile
 !index.html
 !routing.js
+!company.js
+!registration.js
+!registration.css
+!membership.jpg
 !logo.png
 !mark.png
 !mark-hd.png
