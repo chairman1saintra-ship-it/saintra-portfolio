@@ -1,0 +1,36 @@
+name: saintra-tech-site
+services:
+  site:
+    build: .
+    image: saintra-tech-site-site:89386dc-footer-56fdf1c
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: .env.production
+    environment:
+      PUBLIC_API_URL: https://saintra-tech.com
+      TRUST_PROXY: "1"
+    volumes:
+      - site-data:/app/data
+    networks: [dokploy-network]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.services.saintra-tech-site.loadbalancer.server.port=8787
+      - traefik.http.routers.saintra-tech-http.rule=Host(`saintra-tech.com`)
+      - traefik.http.routers.saintra-tech-http.entrypoints=web
+      - traefik.http.routers.saintra-tech-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.saintra-tech-http.service=saintra-tech-site
+      - traefik.http.routers.saintra-tech-https.rule=Host(`saintra-tech.com`)
+      - traefik.http.routers.saintra-tech-https.entrypoints=websecure
+      - traefik.http.routers.saintra-tech-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.saintra-tech-https.service=saintra-tech-site
+networks:
+  dokploy-network:
+    external: true
+volumes:
+  site-data:
+    external: true
+    name: saintra-tech-site_data_89386dc
