@@ -99,7 +99,7 @@ window.SAINTRA_CONTENT = {
   "نعم. نرحّب بالمستثمرين والمساهمين والشركاء الاستراتيجيين. تواصل مع فريق العلاقات والاستثمار.": "Yes. We welcome investors, shareholders and strategic partners. Contact our relations and investment team."
  },
  "nums": {},
- "products": [
+ "projects": [
   {
    "name": "لاڤي",
    "kind": "تطبيق جوال",
@@ -314,3 +314,5 @@ window.SAINTRA_CONTENT = {
   }
  ]
 };
+// Older site builds still read the previous content key.
+window.SAINTRA_CONTENT.products = window.SAINTRA_CONTENT.projects;

@@ -1,55 +1,12 @@
 // التحقق من المدخلات. كل دالة ترجع { value } أو { error } برسالة عربية واضحة.
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v)).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
-export const PRODUCT_STATUS = ['live', 'prep', 'dev', 'soon', 'later'];
-export const ORDER_STATUS = ['new', 'progress', 'done', 'cancel'];
+export const PROJECT_STATUS = ['live', 'prep', 'dev', 'soon', 'later'];
 export const PHONE_RE = /^\+?[0-9 ()-]{7,20}$/;
-
-function items(list) {
-  if (!Array.isArray(list) || !list.length) return { error: 'السلة فارغة' };
-  if (list.length > 50) return { error: 'عدد العناصر كبير جدًا' };
-  const out = [];
-  for (const it of list) {
-    const name = str(it && it.name), kind = str(it && it.kind), qty = Number((it && it.qty) ?? 1);
-    if (!name || name.length > 160) return { error: 'اسم عنصر غير صالح' };
-    if (kind.length > 120) return { error: 'نوع عنصر غير صالح' };
-    if (!Number.isInteger(qty) || qty < 1 || qty > 99) return { error: 'الكمية بين 1 و99' };
-    out.push({ name, kind, qty });
-  }
-  return { value: out };
-}
-
-export function orderInput(b, { admin = false } = {}) {
-  b = b || {};
-  const customer = str(b.customer ?? b.name), phone = str(b.phone), notes = str(b.notes);
-  if (customer.length < 2 || customer.length > 80) return { error: 'اكتب الاسم الكامل' };
-  if (!admin || phone) { if (!PHONE_RE.test(phone)) return { error: 'رقم الهاتف غير صالح' }; }
-  if (notes.length > 500) return { error: 'الملاحظات أطول من 500 حرف' };
-  const it = items(b.items); if (it.error && !(admin && b.items === undefined)) return it;
-  const lang = b.lang === 'en' ? 'en' : 'ar';
-  const v = { customer, phone, notes, items: it.value || [], lang };
-  if (admin) {
-    if (b.status !== undefined) { if (!ORDER_STATUS.includes(b.status)) return { error: 'حالة غير معروفة' }; v.status = b.status; }
-    if (b.created_at) { const d = new Date(b.created_at); if (isNaN(d)) return { error: 'تاريخ غير صالح' }; v.created_at = d.toISOString(); }
-  }
-  return { value: v };
-}
-
-export function orderPatch(b) {
-  b = b || {}; const v = {};
-  if (b.status !== undefined) { if (!ORDER_STATUS.includes(b.status)) return { error: 'حالة غير معروفة' }; v.status = b.status; }
-  if (b.notes !== undefined) { const n = str(b.notes); if (n.length > 2000) return { error: 'الملاحظات طويلة' }; v.notes = n; }
-  if (b.customer !== undefined) { const c = str(b.customer); if (c.length < 2 || c.length > 80) return { error: 'اكتب الاسم الكامل' }; v.customer = c; }
-  if (b.phone !== undefined) { const p = str(b.phone); if (p && !PHONE_RE.test(p)) return { error: 'رقم الهاتف غير صالح' }; v.phone = p; }
-  if (b.items !== undefined) { const it = items(b.items); if (it.error) return it; v.items = it.value; }
-  if (b.created_at) { const d = new Date(b.created_at); if (!isNaN(d)) v.created_at = d.toISOString(); }
-  if (!Object.keys(v).length) return { error: 'لا يوجد ما يُحدَّث' };
-  return { value: v };
-}
 
 // صورة المعرض: صورة مرفوعة على الخادم (/media/…) أو رابط https أو صورة مضمّنة صغيرة (وضع المعاينة)
 const IMG_OK = u => /^\/media\/[a-f0-9-]{36}$/.test(u) || /^https:\/\/\S{1,500}$/.test(u) || (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u) && u.length <= 450000);
 const URL_OK = u => !u || /^https:\/\/[^\s<>"']{3,500}$/.test(u);
-export function productDetails(d) {
+export function projectDetails(d) {
   d = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
   const long = str(d.long), long_en = str(d.long_en), year = str(d.year);
   if (long.length > 8000 || long_en.length > 8000) return { error: 'الوصف الكامل أطول من 8000 حرف' };
@@ -64,15 +21,15 @@ export function productDetails(d) {
   return { value: { long, long_en, year, tech: [...new Set(tech)], gallery, links } };
 }
 const lim = (s, n, label) => s.length > n ? `${label} أطول من ${n} حرف` : null;
-export function productInput(b) {
+export function projectInput(b) {
   b = b || {};
   const logo = str(b.logo);
   // الشعار صورة صغيرة (تصغّرها اللوحة) أو رابط https
   if (logo && !(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) && logo.length <= 200000) && !/^https:\/\/\S{1,500}$/.test(logo)) return { error: 'الشعار يجب أن يكون صورة PNG أو JPG أو WebP أصغر من 150 كيلوبايت' };
   const v = { logo, name: str(b.name), name_en: str(b.name_en), kind: str(b.kind), kind_en: str(b.kind_en), description: str(b.desc ?? b.description), description_en: str(b.desc_en ?? b.description_en), status: str(b.status) || 'dev', cat: str(b.cat) || 'trade', price: str(b.price) };
-  if (!v.name) return { error: 'اسم المنتج مطلوب' };
-  const d = productDetails(b.details); if (d.error) return d; v.details = JSON.stringify(d.value);
-  if (!PRODUCT_STATUS.includes(v.status)) return { error: 'حالة المنتج غير معروفة' };
+  if (!v.name) return { error: 'اسم المشروع مطلوب' };
+  const d = projectDetails(b.details); if (d.error) return d; v.details = JSON.stringify(d.value);
+  if (!PROJECT_STATUS.includes(v.status)) return { error: 'حالة المشروع غير معروفة' };
   if (!/^[a-z0-9_-]{1,32}$/.test(v.cat)) return { error: 'القطاع غير صالح' };
   const e = lim(v.name, 120, 'الاسم') || lim(v.name_en, 120, 'الاسم') || lim(v.kind, 120, 'النوع') || lim(v.kind_en, 120, 'النوع') || lim(v.description, 2000, 'الوصف') || lim(v.description_en, 2000, 'الوصف') || lim(v.price, 60, 'السعر');
   return e ? { error: e } : { value: v };
@@ -83,6 +40,18 @@ export function serviceInput(b) {
   if (!v.name) return { error: 'اسم الخدمة مطلوب' };
   const e = lim(v.name, 120, 'الاسم') || lim(v.name_en, 120, 'الاسم') || lim(v.description, 2000, 'الوصف') || lim(v.description_en, 2000, 'الوصف') || lim(v.price, 60, 'السعر');
   return e ? { error: e } : { value: v };
+}
+
+export function applicationInput(b) {
+  b = b || {};
+  const name = str(b.name), phone = str(b.phone), dept = str(b.dept), notes = str(b.notes), status = str(b.status) || 'new';
+  const date = str(b.date) || new Date().toISOString().slice(0, 10);
+  if (!name || name.length > 120) return { error: 'اسم المتقدّم غير صالح' };
+  if (phone && !PHONE_RE.test(phone)) return { error: 'رقم الهاتف غير صالح' };
+  if (dept.length > 120 || notes.length > 2000) return { error: 'القسم أو الملاحظات أطول من المسموح' };
+  if (!['new', 'progress', 'done', 'rej'].includes(status)) return { error: 'حالة طلب التوظيف غير معروفة' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return { error: 'تاريخ غير صالح' };
+  return { value: { date, name, phone, dept, status, notes } };
 }
 
 // مستند المحتوى الذي تحفظه اللوحة

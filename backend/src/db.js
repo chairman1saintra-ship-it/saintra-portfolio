@@ -12,7 +12,7 @@ export function openDb(file = ':memory:') {
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 4000;');
   const db = {
-    raw,
+    raw, file,
     all: (sql, ...p) => raw.prepare(sql).all(...p),
     get: (sql, ...p) => raw.prepare(sql).get(...p),
     run: (sql, ...p) => raw.prepare(sql).run(...p),
