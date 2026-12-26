@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+backend/data/
+node_modules/
+*.db
+*.db-shm
+*.db-wal
+Saintra-Admin.local.cmd
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/

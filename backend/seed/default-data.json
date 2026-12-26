@@ -305,8 +305,8 @@
     "group_en": "About the company",
     "q": "من هي ساينترا؟",
     "q_en": "Who is Saintra?",
-    "a": "شركة برمجيات سورية تأسست عام 2026، تعمل في التطبيقات وأنظمة الأعمال والذكاء الاصطناعي والتحول الرقمي.",
-    "a_en": "A Syrian software company founded in 2026, working in apps, business systems, AI and digital transformation."
+    "a": "ساينترا علامة تقنية لشركة Banky Global. بدأ فريقنا في سوريا عام 2026 بتطوير التطبيقات وأنظمة الأعمال وحلول الذكاء الاصطناعي.",
+    "a_en": "Saintra is a technology brand of Banky Global. Our team in Syria began developing applications, business systems and AI solutions in 2026."
    },
    {
     "id": "f8",
@@ -352,8 +352,8 @@
   "settings": {
    "company": "ساينترا",
    "whatsapp": "+963 997 778 636",
-   "phone": "+963 900 000 000",
-   "email": "hello@saintra.example",
+   "phone": "",
+   "email": "",
    "hours": "من 9 صباحًا حتى 5 مساءً بتوقيت سوريا",
    "priceLabel": "حسب الطلب",
    "defaultTheme": "dark",

@@ -33,6 +33,18 @@ const rowThread = r => r && ({ id: r.id, name: r.name, email: r.email, phone: r.
 const rowMsg = (r, f) => r && ({ id: r.id, thread_id: r.thread_id, sender: r.sender, author: r.author, body: r.body, form: r.form ? JSON.parse(r.form) : null, reply_to: r.reply_to || '', file: f ? { id: f.id, name: f.name, mime: f.mime, size: f.size } : null, mail_status: r.mail_status, mail_error: r.mail_error ? (['SMTP_REJECTED', 'SMTP_UNCERTAIN', 'SMTP_FAILED'].includes(r.mail_error) ? r.mail_error : 'SMTP_FAILED') : '', created_at: r.created_at });
 const rowApplication = r => r && ({ id: r.id, date: r.date, name: r.name, phone: r.phone, dept: r.dept, status: r.status, notes: r.notes, created_at: r.created_at, updated_at: r.updated_at });
 
+// Migrate only the original demo values on read. Preserve all custom edits.
+function readSite(value) {
+  const d = JSON.parse(value);
+  if (d.settings?.phone === '+963 900 000 000') d.settings.phone = '';
+  if (d.settings?.email === 'hello@saintra.example') d.settings.email = '';
+  for (const f of d.faq || []) {
+    if (f.a === 'شركة برمجيات سورية تأسست عام 2026، تعمل في التطبيقات وأنظمة الأعمال والذكاء الاصطناعي والتحول الرقمي.') f.a = 'ساينترا علامة تقنية لشركة Banky Global. بدأ فريقنا في سوريا عام 2026 بتطوير التطبيقات وأنظمة الأعمال وحلول الذكاء الاصطناعي.';
+    if (f.a_en === 'A Syrian software company founded in 2026, working in apps, business systems, AI and digital transformation.') f.a_en = 'Saintra is a technology brand of Banky Global. Our team in Syria began developing applications, business systems and AI solutions in 2026.';
+  }
+  return d;
+}
+
 export function createApp({ db, config }) {
   const cfg = { tokenTtlHours: 12, corsOrigins: [], staticDir: '', publicApiUrl: '', trustProxy: false, ...config };
   if (!cfg.jwtSecret || cfg.jwtSecret.length < 32) throw new Error('JWT_SECRET مطلوب، 32 حرفًا على الأقل');
@@ -44,7 +56,12 @@ export function createApp({ db, config }) {
   const media = { write: (id, b) => writeFileSync(join(mediaDir, id), b), read: id => { const f = join(mediaDir, id.replace(/[^a-f0-9-]/g, '')); return existsSync(f) ? readFileSync(f) : null; } };
   const smtp = cfg.smtp || {};
 
-  const getDoc = () => { const r = db.get("SELECT value FROM content WHERE key = 'site'"); return r ? JSON.parse(r.value) : {}; };
+  const getDoc = () => { const r = db.get("SELECT value FROM content WHERE key = 'site'"); return r ? readSite(r.value) : {}; };
+  function checkCertificate(settings) {
+    if (!settings?.certificateImage) return;
+    const id = settings.certificateImage.slice('/media/'.length);
+    if (!db.get('SELECT id FROM media WHERE id = ?', id) || !existsSync(join(mediaDir, id))) throw new HttpError(422, 'صورة الشهادة غير موجودة');
+  }
   const putDoc = (d, updatedAt) => db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify(d), updatedAt);
   const projects = () => db.all('SELECT * FROM projects ORDER BY sort, created_at').map(rowProject);
   const services = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(rowService);
@@ -135,10 +152,11 @@ export function createApp({ db, config }) {
     db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.next), u.id); return { ok: true };
   });
 
-  on('GET', '/api/admin/content', req => { auth(req); const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'"); return { content: row ? JSON.parse(row.value) : {}, revision: row ? row.updated_at : '0' }; });
+  on('GET', '/api/admin/content', req => { auth(req); const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'"); return { content: row ? readSite(row.value) : {}, revision: row ? row.updated_at : '0' }; });
   on('PUT', '/api/admin/content', async req => { const u = auth(req); const v = check(contentInput(await body(req, 2 * 1024 * 1024)));
     if (!u.perms.includes('settings')) delete v.settings; // من لا يملك صلاحية الإعدادات تُحفظ نصوصه فقط
     if (!u.perms.includes('content')) { for (const k of ['texts', 'nums', 'departments', 'faq']) delete v[k]; }
+    checkCertificate(v.settings);
     if (!Object.keys(v).length) throw new HttpError(403, 'ليست لديك صلاحية لهذا القسم');
     return db.tx(() => {
       const row = db.get("SELECT value, updated_at FROM content WHERE key = 'site'"), revision = row ? row.updated_at : '0';
@@ -224,6 +242,7 @@ export function createApp({ db, config }) {
       const oldDoc = db.get("SELECT value, updated_at FROM content WHERE key = 'site'");
       const previousDoc = oldDoc ? JSON.parse(oldDoc.value) : {};
       doc.texts = preserveFunctionalMessageValues(doc.texts, previousDoc.texts);
+      checkCertificate(doc.settings);
       putDoc({ ...previousDoc, ...doc, settings: { ...(previousDoc.settings || {}), ...doc.settings } }, nextTimestamp(oldDoc?.updated_at));
       return { ok: true, counts: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.length])) };
     });
@@ -334,13 +353,17 @@ export function createApp({ db, config }) {
   on('GET', '/api/admin/files/:id', (req, res, p) => { auth(req, 'messages'); const f = fileRow(p.id), data = f && store.read(f.id); if (!data) throw new HttpError(404, 'الملف غير موجود');
     res.writeHead(200, { 'Content-Type': f.mime, 'Content-Length': data.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }); res.end(data); });
   // ===== صور المنتجات العامة (معرض الصور) =====
-  on('POST', '/api/admin/media', async req => { auth(req, 'projects');
+  async function uploadImage(req, permission) {
+    auth(req, permission);
     const { files } = await form(req, 5 * 1024 * 1024 + 64 * 1024); const f0 = files[0];
     if (!f0 || files.length > 1) throw new HttpError(422, 'أرسل صورة واحدة');
     const f = check(checkFile(f0)); if (!/^image\/(png|jpeg|webp)$/.test(f.mime)) throw new HttpError(422, 'الصورة يجب أن تكون PNG أو JPG أو WebP');
     if (f.data.length > 5 * 1024 * 1024) throw new HttpError(413, 'حجم الصورة أكبر من 5 ميغابايت');
     const id = randomUUID(); media.write(id, f.data); db.run('INSERT INTO media (id, mime, size, created_at) VALUES (?, ?, ?, ?)', id, f.mime, f.data.length, now());
-    return { url: '/media/' + id }; });
+    return { url: '/media/' + id };
+  }
+  on('POST', '/api/admin/media', req => uploadImage(req, 'projects'));
+  on('POST', '/api/admin/certificate', req => uploadImage(req, 'settings'));
   on('GET', '/media/:id', (req, res, p) => { const r = /^[a-f0-9-]{36}$/.test(p.id) && db.get('SELECT * FROM media WHERE id = ?', p.id), data = r && media.read(p.id); if (!data) throw new HttpError(404, 'الصورة غير موجودة');
     res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': data.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin' }); res.end(data); });
   on('GET', '/api/admin/mail', req => { auth(req, 'messages'); return { ready: mailReady(), from: mailFrom().from, fromName: mailFrom().fromName, server: !!smtp.host }; });
@@ -394,10 +417,10 @@ export function createApp({ db, config }) {
         const out = await r.fn(req, res, m.groups || {}, url); if (!res.headersSent && out !== undefined) send(res, 200, out); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'المسار غير موجود');
       if (await serveStatic(req, res, url.pathname)) return;
-      const dashboardPage = /^\/dashboard\/(?:overview|messages|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|contact|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|general))\/?$/.test(url.pathname);
+      const dashboardPage = /^\/dashboard\/(?:overview|messages|projects|roadmap|services|departments|faq|applications|users|settings|pages\/(?:home|navbar|footer|contact|services|enterprise|projects|roadmap|about|careers|tech|faq|privacy|terms|legal|general))\/?$/.test(url.pathname);
       if (dashboardPage && await serveStatic(req, res, '/dashboard/index.html')) return;
       // Serve the public entry point only for public page URLs, never for API or missing assets.
-      const publicPage = /^\/(?:projects(?:\/[^/]+)?|services|enterprise|roadmap|about|careers|tech|faq|privacy|terms|contact)\/?$/.test(url.pathname);
+      const publicPage = /^\/(?:projects(?:\/[^/]+)?|services|enterprise|roadmap|about|careers|tech|faq|privacy|terms|contact|legal)\/?$/.test(url.pathname);
       const htmlPage = !/\.[^/]+\/?$/.test(url.pathname) || /\btext\/html\b/i.test(req.headers.accept || '');
       if (publicPage && htmlPage && await serveStatic(req, res, '/index.html')) return;
       send(res, 404, { error: 'غير موجود' });

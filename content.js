@@ -4,8 +4,8 @@ window.SAINTRA_CONTENT = {
  "generated": "2026-12-20T09:41:52.933Z",
  "settings": {
   "whatsapp": "+963 997 778 636",
-  "phone": "+963 900 000 000",
-  "email": "hello@saintra.example",
+  "phone": "",
+  "email": "",
   "hours": "من 9 صباحًا حتى 5 مساءً بتوقيت سوريا",
   "facebook": "",
   "linkedin": "",
@@ -86,7 +86,7 @@ window.SAINTRA_CONTENT = {
   "نعم، ندرس الأنظمة الحالية ونبني الربط اللازم بينها وبين الحل الجديد.": "Yes. We study your current systems and build the integration between them and the new solution.",
   "عن الشركة": "About the company",
   "من هي ساينترا؟": "Who is Saintra?",
-  "شركة برمجيات سورية تأسست عام 2026، تعمل في التطبيقات وأنظمة الأعمال والذكاء الاصطناعي والتحول الرقمي.": "A Syrian software company founded in 2026, working in apps, business systems, AI and digital transformation.",
+  "ساينترا علامة تقنية لشركة Banky Global. بدأ فريقنا في سوريا عام 2026 بتطوير التطبيقات وأنظمة الأعمال وحلول الذكاء الاصطناعي.": "Saintra is a technology brand of Banky Global. Our team in Syria began developing applications, business systems and AI solutions in 2026.",
   "ما المساران اللذان تعمل بهما الشركة؟": "What are the company's two tracks?",
   "تطوير منتجاتنا التجارية الخاصة، وتقديم خدمات برمجية للشركات والمؤسسات.": "Building our own commercial products, and providing software services to companies and institutions.",
   "عن المشاريع": "About projects",
@@ -286,7 +286,7 @@ window.SAINTRA_CONTENT = {
    "page": "faq",
    "group": "عن الشركة",
    "q": "من هي ساينترا؟",
-   "a": "شركة برمجيات سورية تأسست عام 2026، تعمل في التطبيقات وأنظمة الأعمال والذكاء الاصطناعي والتحول الرقمي."
+   "a": "ساينترا علامة تقنية لشركة Banky Global. بدأ فريقنا في سوريا عام 2026 بتطوير التطبيقات وأنظمة الأعمال وحلول الذكاء الاصطناعي."
   },
   {
    "page": "faq",
