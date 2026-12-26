@@ -15,7 +15,7 @@
 <style>
 :root{color-scheme:dark;--bg:#050b1a;--bg2:#08112a;--panel:rgba(var(--b4),.05);--panel2:rgba(var(--b4),.08);--line:rgba(var(--b3),.14);--ink:#eef3fb;--mute:#9aaac4;--soft:#c9d5e8;--blue:#2fa8ff;--blue2:#7cc8ff;--silver:#d5dde9;--ok:#3ddc97;--warn:#ffc35a;--later:#9aaac4}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;scroll-padding-top:84px}
+html{scroll-behavior:smooth;scroll-padding-top:84px;scrollbar-gutter:stable}
 [id]{scroll-margin-top:84px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.7 "IBM Plex Sans Arabic","Readex Pro",Tahoma,sans-serif;overflow-x:clip}
 h1,h2,h3,.disp{font-family:"Readex Pro","IBM Plex Sans Arabic",Tahoma,sans-serif;font-weight:700;line-height:1.15;margin:0;letter-spacing:0}
@@ -33,48 +33,49 @@ button,input,select,textarea{font:inherit;color:inherit}
 .notice button{position:absolute;inset-inline-start:10px;top:50%;translate:0 -50%;background:none;border:0;width:36px;height:36px;color:var(--mute);cursor:pointer;font-size:18px}
 
 /* الترويسة */
-header{position:sticky;top:0;z-index:50;background:rgba(var(--bgr),.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-.nav{display:flex;align-items:center;gap:18px;height:66px}
+.header-space{height:67px}
+header{position:fixed;top:0;inset-inline:0;z-index:50;background:rgba(var(--bgr),.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,2vw,24px);width:100%;height:66px;flex:none}
 .brand{display:flex;align-items:center;gap:10px;font-family:"Readex Pro";font-weight:700;font-size:20px;flex:none}
 .brand img{width:34px;height:34px;display:block;flex:none;background:none}
 :root .brand img,:root[data-theme] .brand img{filter:none!important}
-.search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:10px;height:40px;padding-inline:12px;color:var(--mute);cursor:pointer;min-width:190px;font-size:15px}
-.search kbd{margin-inline-start:auto;font:12px/1 "IBM Plex Sans Arabic";background:var(--panel2);border-radius:5px;padding:4px 6px;direction:ltr}
+.search{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);border-radius:10px;width:44px;height:44px;padding:0;color:var(--mute);cursor:pointer}
+.search span,.search kbd{display:none}
 .wrap.nav{max-width:none;padding-inline:clamp(16px,3vw,48px)}
-.links{display:flex;gap:clamp(6px,1vw,14px);margin-inline-start:auto;flex:none}
-.links a{padding:8px 11px;border-radius:8px;color:var(--soft);font-size:15.5px;white-space:nowrap}
+.links{display:flex;gap:clamp(6px,1vw,14px);flex:0 1 auto;min-width:0}
+.links a{padding:8px 11px;border-radius:8px;color:var(--soft);font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .links a:hover{background:var(--panel2);color:var(--ink)}
 .links a{position:relative}
 .links a.on{background:var(--panel2);color:var(--ink);font-weight:600}
-.drawer a.on{color:var(--ink);font-weight:600;background:var(--panel2)}
+.drawer-links a.on{color:var(--ink);font-weight:600;background:var(--panel2);border-radius:8px}
 .acts{display:flex;gap:8px;flex:none}
+header .acts{margin-inline-start:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding-inline:18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600;cursor:pointer;transition:background .2s,border-color .2s,transform .2s;white-space:nowrap}
 .btn:hover{border-color:rgba(var(--b3),.35);background:var(--panel2)}
 .btn.pri{background:var(--blue);border-color:var(--blue);color:var(--onacc)}
 .btn.pri:hover{background:var(--blue2);border-color:var(--blue2)}
 .btn.sm{height:40px;padding-inline:14px;font-size:15px}
-.burger{display:none;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;margin-inline-start:auto}
+.burger{display:none;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
 .burger span{display:block;width:18px;height:2px;background:var(--ink);margin:4px auto;border-radius:2px}
-.drawer{display:none}
-/* الشريط يتكيّف مع طول النصوص (عربي أو إنجليزي): يخفي العناصر الأقل أهمية بالتدريج قبل أن يخرج عن الصفحة */
-.nav{min-width:0}.nav>*{flex-shrink:0}
-header.nv1 .search{min-width:0}header.nv1 .search span,header.nv1 .search kbd{display:none}
-header.nv2 .links{gap:2px}header.nv2 .links a{padding-inline:8px}
-header.nv3 .acts .btn.sm:not(.pri){display:none}
-header.nv4 .links{display:none}header.nv4 .burger{display:block;margin-inline-start:0}header.nv4 .acts{margin-inline-start:auto}
-header.nv5 .acts .themes,header.nv5 .acts .btn.sm{display:none}
-header.nv6 .search{display:none}
-header.nv4 .drawer.open{display:grid;gap:4px;padding:10px max(16px,4vw) 18px;border-top:1px solid var(--line)}
-header.nv4 .drawer a{padding:12px;border-radius:10px;background:var(--panel)}
-.drawer .dtools{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px 2px;color:var(--mute);font-size:14px}
-header:not(.nv5) .drawer .dtools{display:none}
-@media(max-width:1640px){[dir=ltr] .acts .btn.sm:not(.pri){display:none}}
-@media(max-width:1440px){[dir=ltr] .search{min-width:0}[dir=ltr] .search span,[dir=ltr] .search kbd{display:none}}
-@media(max-width:1300px){[dir=ltr] .links{display:none}[dir=ltr] .acts{margin-inline-start:auto}[dir=ltr] .burger{display:block;margin-inline-start:0}
- [dir=ltr] .drawer.open{display:grid;gap:4px;padding:10px max(16px,4vw) 18px;border-top:1px solid var(--line)}
- [dir=ltr] .drawer a{padding:12px;border-radius:10px;background:var(--panel)}}
-/* بدون جافاسكربت */
-@media(max-width:1060px){header:not(.nvjs) .links{display:none}header:not(.nvjs) .burger{display:block}}
+.drawer{display:none;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px 16px max(20px,env(safe-area-inset-bottom));background:var(--bg2);border-top:1px solid var(--line)}
+.drawer-links{display:grid;gap:4px}
+.drawer-links a{padding:10px 0;color:var(--soft)}
+.drawer-links a:hover{color:var(--ink)}
+.drawer-controls{display:grid;gap:14px;border-top:1px solid var(--line);margin-top:14px;padding-top:16px}
+.drawer-control{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.drawer-control>span{color:var(--soft)}
+.drawer-controls .themes{max-width:100%}
+.drawer-controls .btn{width:100%}
+.nav{min-width:0}.nav>.brand,.nav>.acts,.nav>.burger{flex-shrink:0}
+@media(max-width:1279px){
+ header .nav{justify-content:flex-start}
+ header .links{display:none}
+ header .acts{margin-inline-start:auto}
+ header .acts>:not(.search){display:none}
+ header .burger{display:block}
+ header.menu-open{display:flex;flex-direction:column;height:100vh;height:100dvh;background:var(--bg2)}
+ header.menu-open .drawer.open{display:block;flex:1;width:100%}
+}
 
 /* البطل */
 .hero{position:relative;overflow:hidden}
@@ -395,6 +396,18 @@ dialog ul{list-style:none;margin:0;padding:8px;max-height:50vh;overflow:auto}
 dialog li a{display:flex;justify-content:space-between;padding:11px 12px;border-radius:10px}
 dialog li a:hover,dialog li a.sel{background:var(--panel2)}
 dialog li small{color:var(--mute)}
+#pal .pal-state{padding:12px;color:var(--mute)}
+#pal .pal-more{width:100%;padding:11px 12px;color:var(--blue2);background:var(--panel2);border:0;border-radius:10px;cursor:pointer}
+#pal{position:absolute;inset:auto;top:calc(100% + 6px);left:0;right:0;margin-block:0;margin-inline:auto;max-width:none;max-height:none;width:min(560px,calc(100% - 32px));background:var(--bg2);color:var(--ink);box-shadow:0 18px 42px rgba(0,0,0,.24);overflow:visible}
+#pal input{border:0;border-radius:16px;background:transparent;color:var(--ink)}
+@media(max-width:1279px){#pal input{padding:10px 14px;min-height:44px;font-size:16px;line-height:1.4}}
+@media(min-width:1280px){#pal{left:auto;right:auto;inset-inline-start:auto;inset-inline-end:clamp(16px,3vw,48px);margin:0}}
+#pal input::placeholder{color:var(--mute)}
+#palList{max-height:min(50vh,420px,max(80px,calc(100dvh - 145px)));overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--line);-webkit-overflow-scrolling:touch}
+#palList:empty{display:none}
+#pal li a{gap:16px;align-items:center}
+#pal li a span{min-width:0;overflow-wrap:anywhere}
+#pal li a small{flex:none;padding:2px 9px;border:1px solid var(--line);border-radius:999px;background:rgba(var(--b4),.08);color:var(--soft);font-size:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 /* ===== الصفحات الفرعية ===== */
@@ -525,7 +538,7 @@ dialog li small{color:var(--mute)}
 .rv.in{opacity:1;transform:none}
 .rv.rise{transform:translateY(80px) scale(.97);transition:opacity .8s ease,transform .95s cubic-bezier(.2,.8,.2,1)}
 .rv.rise.in{transform:none}
-.links a.on,.drawer a.on{color:var(--ink)}
+.links a.on,.drawer-links a.on{color:var(--ink)}
 .notice canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @media(max-width:900px){.pg-hero .wrap,.fr,.endc,.lay{grid-template-columns:1fr}.fr:nth-of-type(even) .fx{order:0}.g4,.stats4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3,.techg{grid-template-columns:1fr}.tl{grid-template-columns:1fr 1fr;row-gap:26px}.tl::before,.tl::after{display:none}.planes{grid-template-columns:1fr 1fr}.side{position:static;display:flex;overflow-x:auto}.side a{white-space:nowrap}.pgrow{grid-template-columns:7.5em 1fr 2.6em}.chart{gap:8px}}
 @media(max-width:560px){.g2,.planes{grid-template-columns:1fr}.g4{grid-template-columns:1fr}}
@@ -649,22 +662,27 @@ dialog.lbx::backdrop{background:rgba(2,6,16,.82)}
 </head>
 <body>
 
-<div class="notice" id="notice" hidden style="display:none!important"><span style="position:relative">صفحات جديدة في ساينترا: الخدمات، للمؤسسات، خارطة الطريق</span><a href="/services" style="position:relative">استكشفها</a><button type="button" id="closeNotice" aria-label="إغلاق">✕</button></div>
-
+<div class="header-space" aria-hidden="true"></div>
 <header>
   <div class="wrap nav">
     <a class="brand" href="#top"><img src="mark.png" alt="شعار ساينترا">ساينترا</a>
     <nav class="links" aria-label="القائمة">
       <a href="/projects">المنتجات</a><a href="/services">الخدمات</a><a href="/enterprise">للمؤسسات</a><a href="/roadmap">خارطة الطريق</a><a href="/about">عن ساينترا</a>
     </nav>
-    <div class="acts"><button type="button" class="langbtn" id="langBtn" aria-label="English">EN</button><div class="themes" role="group" aria-label="مظهر الموقع"><button type="button" data-theme-set="dark" aria-label="الوضع الداكن" title="داكن"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button><button type="button" data-theme-set="light" aria-label="الوضع الفاتح" title="فاتح"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button><button type="button" data-theme-set="pink" aria-label="الوضع الوردي" title="وردي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg></button><button type="button" data-theme-set="mono" aria-label="أبيض وأسود لضعاف تمييز الألوان" title="أبيض وأسود"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button></div><button type="button" class="search" id="openSearch" aria-label="بحث"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>ابحث في ساينترا</span><kbd>⌘ K</kbd></button><a class="btn sm pri" href="/contact">تواصل معنا</a></div>
-    <button type="button" class="burger" id="burger" aria-label="القائمة" aria-expanded="false"><span></span><span></span><span></span></button>
+    <div class="acts"><button type="button" class="langbtn" id="langBtn" aria-label="English">EN</button><div class="themes" role="group" aria-label="مظهر الموقع"><button type="button" data-theme-set="dark" aria-label="الوضع الداكن" title="داكن"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button><button type="button" data-theme-set="light" aria-label="الوضع الفاتح" title="فاتح"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button><button type="button" data-theme-set="pink" aria-label="الوضع الوردي" title="وردي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg></button><button type="button" data-theme-set="mono" aria-label="أبيض وأسود لضعاف تمييز الألوان" title="أبيض وأسود"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button></div><button type="button" class="search" id="openSearch" aria-label="بحث"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button><a class="btn sm pri" href="/contact">تواصل معنا</a></div>
+    <button type="button" class="burger" id="burger" aria-label="القائمة" aria-controls="drawer" aria-expanded="false"><span></span><span></span><span></span></button>
   </div>
   <nav class="drawer" id="drawer" aria-label="قائمة الجوال">
-    <a href="#top">الرئيسية</a><a href="/projects">المنتجات</a><a href="/services">الخدمات</a><a href="/enterprise">للمؤسسات</a><a href="/roadmap">خارطة الطريق</a><a href="/tech">التقنيات</a><a href="/about">عن ساينترا</a><a href="/careers">انضم إلينا</a><a href="/faq">الأسئلة الشائعة</a><a href="/contact">تواصل معنا</a>
-    <div class="dtools"><span>مظهر الموقع</span><div class="themes" role="group" aria-label="مظهر الموقع"><button type="button" data-theme-set="dark" aria-label="الوضع الداكن" title="داكن"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button><button type="button" data-theme-set="light" aria-label="الوضع الفاتح" title="فاتح"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button><button type="button" data-theme-set="pink" aria-label="الوضع الوردي" title="وردي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg></button><button type="button" data-theme-set="mono" aria-label="أبيض وأسود لضعاف تمييز الألوان" title="أبيض وأسود"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button></div></div>
+    <div class="drawer-links"><a href="#top">الرئيسية</a><a href="/projects">المنتجات</a><a href="/services">الخدمات</a><a href="/enterprise">للمؤسسات</a><a href="/roadmap">خارطة الطريق</a><a href="/tech">التقنيات</a><a href="/about">عن ساينترا</a><a href="/careers">انضم إلينا</a><a href="/faq">الأسئلة الشائعة</a></div>
+    <div class="drawer-controls"><div class="drawer-control"><span>المظهر</span><div class="themes" role="group" aria-label="مظهر الموقع"><button type="button" data-theme-set="dark" aria-label="الوضع الداكن" title="داكن"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button><button type="button" data-theme-set="light" aria-label="الوضع الفاتح" title="فاتح"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg></button><button type="button" data-theme-set="pink" aria-label="الوضع الوردي" title="وردي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg></button><button type="button" data-theme-set="mono" aria-label="أبيض وأسود لضعاف تمييز الألوان" title="أبيض وأسود"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button></div></div><div class="drawer-control"><span>اللغة</span><button type="button" class="langbtn" id="langBtnMobile" aria-label="English">EN</button></div><a class="btn pri" href="/contact">تواصل معنا</a></div>
   </nav>
+  <dialog id="pal" aria-label="بحث">
+    <input id="palIn" placeholder="ابحث عن مشروع أو خدمة…" autocomplete="off" aria-label="البحث في المشاريع والخدمات" aria-controls="palList">
+    <ul id="palList" aria-live="polite"></ul>
+  </dialog>
 </header>
+
+<div class="notice" id="notice" hidden style="display:none!important"><span style="position:relative">صفحات جديدة في ساينترا: الخدمات، للمؤسسات، خارطة الطريق</span><a href="/services" style="position:relative">استكشفها</a><button type="button" id="closeNotice" aria-label="إغلاق">✕</button></div>
 
 <main id="top">
 <section class="hero">
@@ -883,11 +901,6 @@ dialog.lbx::backdrop{background:rgba(2,6,16,.82)}
   </div>
 </footer>
 
-<dialog id="pal" aria-label="بحث">
-  <input id="palIn" placeholder="ابحث عن منتج أو قسم…" autocomplete="off">
-  <ul id="palList"></ul>
-</dialog>
-
 <script>window.__PGDATA={"pages": [{"id": "services", "nav": "الخدمات", "eyebrow": "خدمات ساينترا", "title": "برمجيات تُبنى لعملك، لا قوالب جاهزة", "lead": "نصمّم التطبيقات والمنصات وأنظمة الأعمال وحلول الذكاء الاصطناعي، وننفذها بالفريق نفسه الذي يطوّر منتجاتنا.", "cta": ["ناقش مشروعك", "/contact"], "cta2": ["تصفّح منتجاتنا", "/projects"], "card": {"title": "مراحل مشروعك معنا", "rows": [["فهم الاحتياج", 100], ["تصميم التجربة", 86], ["التطوير", 64], ["الاختبار والإطلاق", 38]], "foot": ["متابعة بعد الإطلاق", "مستمرة"]}, "personas": {"title": "خدمة واحدة تفهمها كل فرق مؤسستك", "sub": "كل فريق يجد عندنا ما يحتاجه ليتخذ القرار بثقة.", "items": [["الإدارة العليا", "رؤية واضحة للمشروع", ["خطة بمراحل وتكلفة واضحة", "تقارير تقدّم دورية", "نقطة تواصل واحدة"]], ["الفرق التقنية", "شيفرة نظيفة قابلة للتطوير", ["بنية موثّقة", "مستودع شيفرة تملكه مؤسستك", "تسليم منظّم لكل إصدار"]], ["المالية والمشتريات", "تكلفة لا مفاجآت فيها", ["عرض سعر مفصّل قبل البدء", "دفعات مرتبطة بالمراحل", "عقد صيانة اختياري"]], ["الأمن والامتثال", "حماية البيانات من اليوم الأول", ["صلاحيات حسب الأدوار", "نسخ احتياطي منتظم", "اختبار قبل كل إطلاق"]]]}, "features": [["تطبيقات جوال لأندرويد وآيفون", "نبني التطبيق مرة واحدة ليعمل على النظامين بأداء مستقر وتجربة استخدام واضحة.", ["قاعدة برمجية واحدة", "واجهات عربية من اليمين إلى اليسار", "نشر على المتاجر ومتابعة التحديثات"], "code"], ["أنظمة أعمال تتكيّف مع طريقة عملك", "المحاسبة والمخزون والمبيعات والموارد البشرية في نظام واحد تراه من لوحة تحكم واحدة.", ["تقارير لحظية", "صلاحيات لكل موظف", "ربط الفروع والمستودعات"], "bars"], ["متابعة لا تتوقف بعد الإطلاق", "نراقب أداء النظام ونعالج الأعطال ونضيف التحسينات وفق نطاق صيانة متفق عليه.", ["مراقبة يومية للأداء", "معالجة سريعة للأعطال", "تحديثات أمنية منتظمة"], "uptime"]], "steps_title": "كيف نعمل", "faq": [["كم يستغرق تنفيذ المشروع؟", "يعتمد ذلك على حجم المشروع وعدد الشاشات والأنظمة المطلوبة. نحدد المدة في خطة مكتوبة قبل البدء."], ["هل نملك الشيفرة البرمجية بعد التسليم؟", "نعم. تُسلَّم الشيفرة ووثائقها لمؤسستك وفق ما ينص عليه العقد."], ["هل تقدّمون الصيانة بعد الإطلاق؟", "نعم، عبر عقد صيانة يحدد نطاق الدعم والتحديثات وأوقات الاستجابة."], ["هل تعملون مع جهات خارج سوريا؟", "نعم. نخدم السوق السوري أولًا، ونعمل مع الشركات في المنطقة وخارجها عن بُعد."]], "end": ["لنبدأ مشروعك القادم", "أخبرنا بما تريد تطويره، وسنعود إليك بخطة واضحة وخطوة أولى عملية."]}, {"id": "enterprise", "nav": "للمؤسسات", "eyebrow": "ساينترا للمؤسسات", "title": "شريك تقني لمؤسستك من الفكرة حتى التشغيل", "lead": "حلول للمصارف والمحافظ الإلكترونية والمؤسسات التعليمية والشركات الكبيرة، بأمان واضح ودعم مستمر.", "cta": ["اطلب اجتماعًا", "/contact"], "cta2": ["تعرّف على «أمان»", "/projects/aman"], "card": {"title": "إعدادات الحماية في مشروعك", "toggles": [["صلاحيات حسب الأدوار", "كل موظف يرى ما يخصّه فقط"], ["سجل كامل للعمليات", "من فعل ماذا ومتى"], ["نسخ احتياطي يومي", "استعادة البيانات عند الحاجة"], ["تشفير البيانات", "أثناء النقل وفي التخزين"]], "foot": ["الدخول من خارج الصلاحيات", "مرفوض"]}, "stats": {"title": "قدرات جاهزة للعمل", "items": [["24", "عضوًا في الفريق والإدارة"], ["10", "أقسام متخصصة"], ["11", "منتجًا في التطوير والإطلاق"], ["11", "تقنية نعمل بها يوميًا"]]}, "personas": {"title": "لكل قطاع حلّ يناسبه", "sub": "نبدأ من احتياجات قطاعك ونبني عليها.", "items": [["المصارف والمحافظ الإلكترونية", "مواجهة الاحتيال", ["منصة بلاغات «أمان»", "تصنيف البلاغات ومتابعتها", "تقارير للإدارة"]], ["التعليم", "منصات تعليمية", ["إدارة الطلاب والمقررات", "محتوى رقمي واختبارات", "تطبيق للطلاب والأهالي"]], ["التجارة والمطاعم", "بيع وطلبات أسهل", ["متاجر إلكترونية", "قوائم رقمية وطلبات", "ربط التوصيل"]], ["الشركات المتوسطة والكبيرة", "تشغيل منظّم", ["نظام ERP متكامل", "إدارة علاقات العملاء", "لوحات مؤشرات للإدارة"]]]}, "features": [["أمان مبني في كل طبقة", "نصمّم الصلاحيات وسجلات العمليات والنسخ الاحتياطي ضمن المشروع منذ يومه الأول، لا كإضافة لاحقة.", ["صلاحيات دقيقة", "سجل عمليات كامل", "خطة استعادة بيانات"], "toggles"], ["استمرارية في الخدمة", "نراقب الأنظمة ونتابع الأعطال ونعيد الخدمة بسرعة، مع تقارير دورية عن الأداء.", ["مراقبة على مدار اليوم", "تنبيهات فورية", "تقارير شهرية"], "uptime"]], "how": {"title": "كيف تبدأ مؤسستك معنا", "items": [["التسعير", "عرض سعر حسب حجم المشروع", ["تكلفة مفصّلة لكل مرحلة", "دفعات مرتبطة بالتسليم", "بلا رسوم مخفية"]], ["العقد والفوترة", "اتفاق واحد واضح", ["عقد يحدد النطاق والمدة", "فواتير منتظمة", "ملكية الشيفرة لمؤسستك"]], ["الدعم والمتابعة", "فريق يعرف مشروعك", ["مهندس مسؤول عن مشروعك", "أوقات استجابة متفق عليها", "تحديثات وتحسينات مستمرة"]]]}, "faq": [["هل يمكن تخصيص «أمان» لمؤسستنا؟", "نعم. نكيّف أنواع البلاغات ومسارات المتابعة والتقارير حسب إجراءات مؤسستك."], ["أين تُحفظ بيانات المؤسسة؟", "نتفق معك على مكان الاستضافة الذي يناسب سياسات مؤسستك قبل التشغيل."], ["هل تربطون الأنظمة الجديدة بأنظمتنا الحالية؟", "نعم، ندرس الأنظمة الحالية ونبني الربط اللازم بينها وبين الحل الجديد."]], "end": ["لنبنِ معًا حلّ مؤسستك", "حدّثنا عن مؤسستك واحتياجها، ونرتّب معك اجتماعًا أوليًا."]}, {"id": "products", "nav": "المنتجات", "eyebrow": "منتجات ساينترا", "title": "أحد عشر منتجًا، وفكرة واحدة: تسهيل الحياة اليومية", "lead": "تطبيقات ومنصات نطوّرها لخدمة الأفراد والتجّار والمؤسسات في سوريا أولًا، ثم المنطقة.", "cta": ["اطلب عرضًا تجريبيًا", "/contact"], "cta2": ["خارطة الطريق", "/roadmap"], "side": "أقسام الصفحة"}, {"id": "roadmap", "nav": "خارطة الطريق", "eyebrow": "خارطة الطريق", "title": "أين وصل كل منتج اليوم", "lead": "نطلق المنتجات الأكثر نضجًا أولًا، ونعمل على البقية بالتوازي. هذه الصفحة تعرض حالة كل منتج بوضوح.", "cta": ["تابع معنا", "/contact"], "cta2": ["كل المنتجات", "/projects"], "chart": "عدد المنتجات في كل مرحلة", "lanes": "المنتجات حسب المرحلة"}, {"id": "about", "nav": "عن ساينترا", "eyebrow": "عن ساينترا", "title": "شركة برمجيات سورية تبني للناس أولًا", "lead": "تأسست ساينترا عام 2026 لتطوّر تطبيقاتها ومنصاتها التجارية الخاصة، وتقدّم خدماتها البرمجية للشركات والمؤسسات. من سوريا إلى العالم.", "stats": [["11", "منتجًا"], ["10", "أقسام"], ["24", "عضوًا في الفريق"], ["2", "مساران للعمل"]], "mission": ["رسالتنا", "أن تصبح التقنية أداة يومية بسيطة في يد كل سوري", "نؤمن أن التطبيق الجيد يوفّر الوقت والمال ويفتح أبوابًا جديدة للعمل. لذلك نبني منتجات تحل مشكلات حقيقية، ونبيع خبرتنا لمن يحتاجها."], "values": [["الوضوح", "نشرح ما سنبنيه وكم سيكلّف ومتى يُسلَّم، قبل أن نبدأ."], ["الجودة", "نختبر كل إصدار، ونصلح ما نجده قبل أن يصل إلى المستخدم."], ["الاستمرارية", "لا نترك المشروع بعد الإطلاق، بل نتابعه ونطوّره."]], "tracks": [["منتجاتنا الخاصة", "تطبيقات ومنصات تجارية نملكها ونطوّرها ونشغّلها."], ["خدمات للمؤسسات", "برمجيات نصمّمها وننفذها حسب احتياج كل شركة ومؤسسة."]], "end": ["هل تريد أن تعمل معنا؟", "سواء كنت عميلًا أو شريكًا أو مستثمرًا، يسعدنا أن نسمع منك."]}, {"id": "careers", "nav": "انضم إلينا", "eyebrow": "انضم إلى ساينترا", "title": "ابنِ معنا برمجيات يستخدمها الناس كل يوم", "lead": "نبحث عن أشخاص يحبون عملهم ويهتمون بالتفاصيل. هذه أقسامنا، ونرحّب بطلبات الانضمام إليها.", "cta": ["أرسل طلبك", "/contact"], "perks": [["تعلّم مستمر", "تعمل على منتجات حقيقية بتقنيات حديثة، وتتعلّم من فريق متكامل."], ["أثر واضح", "ترى عملك يصل إلى المستخدمين في سوريا والمنطقة."], ["فريق واحد", "تتعاون الأقسام العشرة على كل منتج من الفكرة حتى الإطلاق."]], "list_title": "أقسامنا", "apply": "تقدّم إلى هذا القسم", "end": ["لم تجد القسم المناسب؟", "أرسل لنا نبذة عنك وما تجيده، وسنتواصل معك عند توفّر فرصة مناسبة."]}, {"id": "tech", "nav": "التقنيات", "eyebrow": "التقنيات", "title": "التقنيات التي نبني بها منتجاتنا", "lead": "نختار أدواتنا بعناية لنضمن أداءً مستقرًا وسهولة في التطوير والصيانة.", "groups": [["الجوال", ["Flutter", "Dart", "Android", "iOS"]], ["الخوادم والبيانات", ["Node.js", "TypeScript", "Python", "PostgreSQL"]], ["البنية والتطوير", ["Docker", "GitHub", "GitLab"]]], "end": ["لديك مشروع تقني؟", "نختار معك التقنية المناسبة لحجم مشروعك وميزانيته."]}, {"id": "faq", "nav": "الأسئلة الشائعة", "eyebrow": "الأسئلة الشائعة", "title": "إجابات واضحة عن أكثر ما يُسأل", "lead": "إن لم تجد إجابتك هنا، تواصل معنا مباشرة.", "groups": [["عن الشركة", [["من هي ساينترا؟", "شركة برمجيات سورية تأسست عام 2026، تعمل في التطبيقات وأنظمة الأعمال والذكاء الاصطناعي والتحول الرقمي."], ["ما المساران اللذان تعمل بهما الشركة؟", "تطوير منتجاتنا التجارية الخاصة، وتقديم خدمات برمجية للشركات والمؤسسات."]]], ["عن المشاريع", [["كيف أبدأ مشروعًا معكم؟", "أرسل لنا فكرتك من نموذج التواصل، ونرتّب معك اجتماعًا لفهم الاحتياج ثم نرسل خطة وعرض سعر."], ["هل تقدّمون عرضًا تجريبيًا للمنتجات؟", "نعم، للمنتجات المتاحة أو القريبة من الإطلاق. اطلبه من نموذج التواصل."]]], ["عن الاستثمار والشراكة", [["هل تقبلون مستثمرين؟", "نعم. نرحّب بالمستثمرين والمساهمين والشركاء الاستراتيجيين. تواصل مع فريق العلاقات والاستثمار."]]]], "end": ["لم تجد إجابتك؟", "اسألنا مباشرة، ونرد عليك في أوقات العمل."]}, {"id": "privacy", "nav": "سياسة الخصوصية", "eyebrow": "سياسة الخصوصية", "title": "كيف نتعامل مع بياناتك", "lead": "نجمع أقل قدر من البيانات نحتاجه للرد عليك، ولا نبيعها ولا نشاركها لأغراض إعلانية.", "updated": "آخر تحديث: 20 ديسمبر 2026", "secs": [["من نحن", ["ساينترا شركة برمجيات سورية. توضّح هذه السياسة البيانات التي نجمعها عند استخدامك موقعنا، وكيف نستخدمها ونحميها."], []], ["البيانات التي نجمعها", ["نجمع البيانات التي ترسلها إلينا بنفسك فقط:"], ["اسمك ورقم هاتفك وملاحظاتك عند إرسال نموذج التواصل.", "البيانات التي ترسلها في طلب التوظيف.", "لا نطلب بيانات بطاقات الدفع، ولا تتم أي عملية دفع عبر الموقع."]], ["البيانات المحفوظة في متصفحك", ["يحفظ الموقع في متصفحك اللغة والمظهر الذي اخترتهما، لتجدهما كما تركتهما عند عودتك. لا نستخدم ملفات تعريف ارتباط إعلانية ولا أدوات تتبّع من جهات خارجية، ويمكنك حذف هذه البيانات في أي وقت من إعدادات المتصفح."], []], ["كيف نستخدم بياناتك", [], ["للرد على طلبك وإعداد عرض السعر المناسب لك.", "للتواصل معك بخصوص طلبك أو مشروعك.", "لتحسين منتجاتنا وخدماتنا.", "لا نبيع بياناتك ولا نؤجّرها لأي جهة."]], ["التواصل عبر واتساب", ["عندما تختار إرسال طلبك أو رسالتك عبر واتساب، تنتقل الرسالة عبر خدمة واتساب وتخضع لسياسة الخصوصية الخاصة بها."], []], ["مشاركة البيانات", ["لا نشارك بياناتك إلا في الحالات التالية:"], ["مع أعضاء فريقنا المعنيين بطلبك.", "مع مزوّدي الاستضافة الذين يحفظون البيانات نيابة عنا ووفق تعليماتنا.", "إذا طلبت ذلك جهة رسمية وفق القانون."]], ["حفظ البيانات وحمايتها", ["نحفظ البيانات على خوادم محمية، ولا يصل إليها إلا من يحتاجها من فريقنا. نحتفظ بها المدة اللازمة لمتابعة طلبك وما يفرضه القانون، ثم نحذفها."], []], ["حقوقك", ["يحق لك أن تطلب الاطلاع على بياناتك أو تصحيحها أو حذفها، بمراسلتنا على البريد الإلكتروني أو الهاتف الموجودين أسفل الموقع."], []], ["التعديلات على هذه السياسة", ["قد نحدّث هذه السياسة عند تطوير الموقع أو خدماتنا، ونضع تاريخ آخر تحديث أعلى الصفحة."], []]]}, {"id": "terms", "nav": "الشروط والأحكام", "eyebrow": "الشروط والأحكام", "title": "شروط استخدام موقع ساينترا", "lead": "باستخدامك هذا الموقع فأنت توافق على الشروط التالية. اقرأها قبل إرسال أي طلب.", "updated": "آخر تحديث: 20 ديسمبر 2026", "secs": [["عن الموقع", ["يعرّف هذا الموقع بشركة ساينترا ومنتجاتها وخدماتها البرمجية، ويتيح لك طلب عرض سعر أو التواصل مع فريقنا."], []], ["عروض الأسعار", [], ["لا تتم أي عملية دفع عبر الموقع.", "تُحدَّد الأسعار والمدد ونطاق العمل في عرض مكتوب أو عقد نتفق عليه معك."]], ["المنتجات قيد التطوير", ["حالات المنتجات المعروضة، مثل «قيد التطوير» و«قريبًا»، تقديرية وقد تتغير مواعيدها أو مزاياها."], []], ["الملكية الفكرية", ["نصوص الموقع وتصاميمه وشعاراته وأسماء منتجاته ملك لساينترا، ولا يجوز نسخها أو إعادة استخدامها دون إذن مكتوب منا."], []], ["الاستخدام المقبول", ["عند استخدامك الموقع توافق على ألا:"], ["ترسل بيانات غير صحيحة أو باسم شخص آخر.", "ترسل محتوى مسيئًا أو مخالفًا للقانون.", "تحاول تعطيل الموقع أو الوصول إلى أجزاء غير مخصصة لك."]], ["الروابط والخدمات الخارجية", ["قد يحتوي الموقع على روابط لخدمات خارجية مثل واتساب وشبكات التواصل الاجتماعي. لكل خدمة منها شروطها الخاصة، ولا نتحمل مسؤولية محتواها."], []], ["حدود المسؤولية", ["نعمل على أن تكون معلومات الموقع دقيقة ومحدّثة، لكننا نقدّمها كما هي، ولا نتحمل مسؤولية أي ضرر غير مباشر ينتج عن استخدامها."], []], ["القانون المطبّق", ["تخضع هذه الشروط لقوانين الجمهورية العربية السورية."], []], ["التعديلات والتواصل", ["قد نعدّل هذه الشروط، ويسري التعديل من تاريخ نشره هنا. لأي سؤال، تواصل معنا عبر البريد الإلكتروني أو الهاتف أسفل الموقع."], []]]}], "announce": ["صفحات جديدة في ساينترا: الخدمات، للمؤسسات، خارطة الطريق", "استكشفها"]};</script>
 <script src="content.js"></script>
 <script src="routing.js?v=contact-1"></script>
@@ -933,8 +946,10 @@ const SVC = [
   ['الأمن الرقمي','منصات للبلاغات وإدارة المخاطر، مبنية على خبرتنا في تطوير «أمان».','<path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M8.5 12l2.4 2.4 4.6-4.8"/>'],
   ['الصيانة والتطوير المستمر','متابعة بعد الإطلاق، مع تحديثات ودعم وفق نطاق متفق عليه.','<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5"/>']
 ];
+const SERVICE_DEFAULTS = SVC.slice();
 /* محتوى من لوحة التحكم: ملف content.js بجانب الموقع، وإن لم يوجد يبقى النص المدمج */
 const CONTENT = window.SAINTRA_CONTENT || null;
+Object.assign(window.__I18N, { 'المظهر': 'Appearance', 'اللغة': 'Language', 'ابحث عن مشروع أو خدمة…': 'Search projects or services…', 'البحث في المشاريع والخدمات': 'Search projects and services' });
 const CODE_I18N = { ...(window.__I18N || {}) };
 // Retire the former cart's browser data without touching other local settings.
 try { localStorage.removeItem('saintra-cart'); } catch (e) {}
@@ -943,7 +958,7 @@ if (CONTENT) {
   const STL = { live: 'متاح الآن', prep: 'قيد التجهيز', dev: 'قيد التطوير', soon: 'قريبًا', later: 'لاحقًا' };
   const projects = Array.isArray(CONTENT.projects) ? CONTENT.projects : CONTENT.products;
   if (Array.isArray(projects)) { P.length = 0; projects.forEach(p => P.push([p.name, p.kind || '', p.desc || '', p.status || 'dev', STL[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || ''])); }
-  if (Array.isArray(CONTENT.services)) { const old = SVC.slice(); SVC.length = 0; CONTENT.services.forEach((x, i) => { const o = old.find(y => y[0] === x.orig) || old[i % old.length]; SVC.push([x.name, x.desc || '', o[2]]); }); }
+  if (Array.isArray(CONTENT.services)) { const old = SERVICE_DEFAULTS; SVC.length = 0; CONTENT.services.forEach((x, i) => { const o = old.find(y => y[0] === x.orig) || old[i % old.length]; SVC.push([x.name, x.desc || '', o[2], x.id || '']); }); }
   if (Array.isArray(CONTENT.departments)) { DEPTS.length = 0; CONTENT.departments.forEach(d => DEPTS.push(d)); }
   const PGD = window.__PGDATA;
   if (PGD && Array.isArray(CONTENT.pages)) CONTENT.pages.forEach(cp => { const pg = PGD.pages.find(x => x.id === cp.id); if (pg) ['nav', 'eyebrow', 'title', 'lead'].forEach(k => { if (cp[k]) pg[k] = cp[k]; }); });
@@ -981,21 +996,38 @@ document.addEventListener('click', e => {
   const id = a.getAttribute('href').slice(1), el = id && document.getElementById(id); if (!el) return;
   e.preventDefault();
   const dlg = a.closest('dialog'); if (dlg && dlg.open) dlg.close();
-  $('drawer').classList.remove('open'); $('burger').setAttribute('aria-expanded', false);
+  setDrawerOpen(false);
   requestAnimationFrame(() => el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }));
   if (!el.matches('a,button,input,select,textarea,[tabindex]')) { el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
 });
 
 /* الشريط العلوي والقائمة */
 $('closeNotice').onclick = () => $('notice').remove();
-(() => { const hd = document.querySelector('header'), nv = hd.querySelector('.nav'), L = ['nv1', 'nv2', 'nv3', 'nv4', 'nv5', 'nv6'];
-  hd.classList.add('nvjs');
-  const over = () => { const g = parseFloat(getComputedStyle(nv).columnGap) || 0, cs = getComputedStyle(nv), room = nv.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const kids = [...nv.children].filter(k => k.offsetParent !== null || getComputedStyle(k).display !== 'none').filter(k => getComputedStyle(k).display !== 'none'); const need = kids.reduce((t, k) => t + k.getBoundingClientRect().width, 0) + g * Math.max(0, kids.length - 1); return need > room + 1 || nv.scrollWidth > nv.clientWidth + 1; };
-  const fit = () => { hd.classList.remove(...L); for (const c of L) { if (!over()) break; hd.classList.add(c); } if (!hd.classList.contains('nv4')) { $('drawer').classList.remove('open'); $('burger').setAttribute('aria-expanded', false); } };
-  window.__fitNav = fit; addEventListener('resize', fit); new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['lang', 'dir'] });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit); fit(); })();
-$('burger').onclick = () => { const o = $('drawer').classList.toggle('open'); $('burger').setAttribute('aria-expanded', o); };
-$('drawer').addEventListener('click', e => { if (e.target.tagName === 'A') { $('drawer').classList.remove('open'); $('burger').setAttribute('aria-expanded', false); } });
+let drawerScrollLock = null;
+function setDrawerOpen(open) {
+  const drawer = $('drawer'), header = document.querySelector('header'), root = document.documentElement, body = document.body;
+  if (open && !drawerScrollLock) {
+    const save = style => ({ overflow: style.overflow, overflowX: style.overflowX, overflowY: style.overflowY });
+    drawerScrollLock = { y: window.scrollY, root: save(root.style), body: save(body.style), padding: body.style.paddingInlineEnd };
+    const scrollbar = Math.max(0, window.innerWidth - root.clientWidth), stable = typeof CSS !== 'undefined' && CSS.supports('scrollbar-gutter', 'stable');
+    if (!stable && scrollbar) body.style.paddingInlineEnd = ((parseFloat(getComputedStyle(body).paddingInlineEnd) || 0) + scrollbar) + 'px';
+    root.style.overflow = 'hidden'; body.style.overflow = 'hidden';
+  }
+  drawer.classList.toggle('open', open); header.classList.toggle('menu-open', open); $('burger').setAttribute('aria-expanded', String(open));
+  if (!open && drawerScrollLock) { const restore = (style, saved) => { style.overflow = saved.overflow; style.overflowX = saved.overflowX; style.overflowY = saved.overflowY; }; const saved = drawerScrollLock; drawerScrollLock = null; restore(root.style, saved.root); restore(body.style, saved.body); body.style.paddingInlineEnd = saved.padding; if (window.scrollY !== saved.y) window.scrollTo({ top: saved.y, behavior: 'instant' }); }
+}
+function containDrawerScroll(e, delta) { const drawer = $('drawer'); if (delta && (drawer.scrollHeight <= drawer.clientHeight || (delta < 0 && drawer.scrollTop <= 0) || (delta > 0 && drawer.scrollTop + drawer.clientHeight >= drawer.scrollHeight - 1))) e.preventDefault(); }
+(() => { const drawer = $('drawer'); let touchY = 0;
+  drawer.addEventListener('wheel', e => containDrawerScroll(e, e.deltaY), { passive: false });
+  drawer.addEventListener('touchstart', e => { if (e.touches.length === 1) touchY = e.touches[0].clientY; }, { passive: true });
+  drawer.addEventListener('touchmove', e => { if (e.touches.length !== 1) return; const y = e.touches[0].clientY; containDrawerScroll(e, touchY - y); touchY = y; }, { passive: false });
+  document.addEventListener('touchmove', e => { if (drawerScrollLock && !drawer.contains(e.target) && !$('pal').contains(e.target) && e.touches.length === 1) e.preventDefault(); }, { passive: false });
+  document.addEventListener('wheel', e => { if (drawerScrollLock && !drawer.contains(e.target) && !$('pal').contains(e.target) && !e.ctrlKey) e.preventDefault(); }, { passive: false });
+  const desktop = matchMedia('(min-width:1280px)'); desktop.addEventListener('change', e => { if (e.matches) setDrawerOpen(false); });
+  addEventListener('popstate', () => setDrawerOpen(false));
+})();
+$('burger').onclick = () => setDrawerOpen(!$('drawer').classList.contains('open'));
+$('drawer').addEventListener('click', e => { if (e.target.closest('a')) setDrawerOpen(false); });
 
 /* التقنيات */
 $('marq').innerHTML = [...STACK, ...STACK, ...STACK, ...STACK].map(s => `<span>${s}</span>`).join('');
@@ -1465,26 +1497,81 @@ document.querySelectorAll('[data-n]').forEach(b => {
 })();
 
 /* لوحة البحث */
-const ITEMS = [["الخدمات", "صفحة", "/services"], ["للمؤسسات", "صفحة", "/enterprise"], ["المنتجات", "صفحة", "/projects"], ["خارطة الطريق", "صفحة", "/roadmap"], ["عن ساينترا", "صفحة", "/about"], ["انضم إلينا", "صفحة", "/careers"], ["التقنيات", "صفحة", "/tech"], ["الأسئلة الشائعة", "صفحة", "/faq"], ...P.map(p => [p[0], p[1], '#products']), ['خدماتنا', 'قسم', '#svcgrid'], ['الذكاء الاصطناعي', 'قسم', '#ai'], ['فريقنا', 'قسم', '#team'], ['الرؤية', 'قسم', '/about#chair'], ['المستثمرون والشركاء', 'قسم', '#investors'], ['ابدأ مشروعك', 'تواصل', '/contact']];
-let sel = 0;
+let sel = -1, searchItems = [], searchMore = false, searchLoading = false, searchError = '', searchTimer, searchController, searchGeneration = 0;
+const searchText = (ar, en) => document.documentElement.lang === 'en' ? en : ar;
+function syncSearchCatalog(content) {
+  if (!Array.isArray(content.projects) || !Array.isArray(content.services)) throw new Error('Invalid catalogue');
+  Object.assign(window.__I18N || (window.__I18N = {}), content.i18n || {});
+  if (CONTENT) { CONTENT.projects = content.projects; CONTENT.services = content.services; Object.assign(CONTENT.i18n || (CONTENT.i18n = {}), content.i18n || {}); }
+  const labels = { live: 'متاح الآن', prep: 'قيد التجهيز', dev: 'قيد التطوير', soon: 'قريبًا', later: 'لاحقًا' };
+  P.splice(0, P.length, ...content.projects.map(p => [p.name, p.kind || '', p.desc || '', p.status || 'dev', labels[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || '']));
+  SVC.splice(0, SVC.length, ...content.services.map((s, i) => { const icon = SERVICE_DEFAULTS.find(x => x[0] === s.orig) || SERVICE_DEFAULTS[i % SERVICE_DEFAULTS.length]; return [s.name, s.desc || '', icon[2], s.id || '']; }));
+  drawTabs(); drawProjects();
+  const safe = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  $('svcs').innerHTML = SVC.map(s => `<article class="card svc"><svg viewBox="0 0 24 24">${s[2]}</svg><h3>${safe(s[0])}</h3><p>${safe(s[1])}</p></article>`).join('');
+  const selected = serviceSelect.value; serviceSelect.replaceChildren(servicePlaceholder);
+  for (const service of SVC) { const option = document.createElement('option'); option.value = service[0]; option.dataset.serviceOption = service[0]; option.textContent = service[0]; serviceSelect.append(option); }
+  if (selected && !SVC.some(s => s[0] === selected)) { const option = document.createElement('option'); option.value = selected; option.dataset.serviceOption = selected; option.textContent = selected; serviceSelect.append(option); }
+  serviceSelect.value = selected; updateContactServiceLabels(document.documentElement.lang === 'en'); syncContactServiceClear();
+}
 const drawPal = () => {
-  const q = $('palIn').value.trim();
-  const list = ITEMS.filter(i => !q || i[0].includes(q) || i[1].includes(q));
-  sel = Math.min(sel, Math.max(list.length - 1, 0));
-  $('palList').innerHTML = list.length ? list.map((i, k) => `<li><a href="${i[2]}" class="${k === sel ? 'sel' : ''}"><span>${i[0]}</span><small>${i[1]}</small></a></li>`).join('') : '<li style="padding:12px;color:var(--mute)">لا نتائج</li>';
+  const list = $('palList'); list.replaceChildren();
+  searchItems.forEach((item, index) => {
+    const li = document.createElement('li'), a = document.createElement('a'), title = document.createElement('span'), type = document.createElement('small');
+    a.href = item.type === 'project' ? '/projects/' + encodeURIComponent(item.slug) : '/services#service-' + encodeURIComponent(item.id);
+    a.dataset.searchResult = String(index); if (index === sel) a.className = 'sel';
+    title.textContent = document.documentElement.lang === 'en' ? (item.name_en || item.name) : item.name;
+    type.textContent = item.type === 'project' ? searchText('مشروع', 'Project') : searchText('خدمة', 'Service');
+    a.append(title, type); li.append(a); list.append(li);
+  });
+  if (searchLoading || searchError || ($('palIn').value.trim() && !searchItems.length && !searchMore)) {
+    const state = document.createElement('li'); state.className = 'pal-state'; state.setAttribute('role', 'status');
+    state.textContent = searchLoading ? searchText('جارٍ البحث…', 'Searching…') : searchError || searchText('لا توجد نتائج', 'No results found'); list.append(state);
+  }
+  if (searchMore && !searchLoading) { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.className = 'pal-more'; b.textContent = searchError ? searchText('إعادة المحاولة', 'Retry') : searchText('عرض المزيد', 'Show more'); b.addEventListener('click', () => loadSearch(true)); li.append(b); list.append(li); }
 };
-const openPal = () => { $('palIn').value = ''; sel = 0; drawPal(); $('pal').showModal(); $('palIn').focus(); };
-$('openSearch').onclick = openPal;
-addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPal(); } });
-$('palIn').addEventListener('input', () => { sel = 0; drawPal(); });
+async function loadSearch(more = false) {
+  const q = $('palIn').value.trim(); if (!q) return;
+  const generation = searchGeneration; searchController = new AbortController(); searchLoading = true; searchError = ''; drawPal();
+  try {
+    const params = new URLSearchParams({ q, offset: String(more ? searchItems.length : 0), limit: '20' });
+    const response = await fetch(API() + '/api/search?' + params, { signal: searchController.signal });
+    if (!response.ok) throw new Error('Search failed');
+    const data = await response.json(); if (!Array.isArray(data.items) || typeof data.hasMore !== 'boolean') throw new Error('Invalid search response');
+    if (generation !== searchGeneration) return;
+    searchItems = more ? searchItems.concat(data.items) : data.items; searchMore = data.hasMore;
+  } catch (e) { if (generation !== searchGeneration || e.name === 'AbortError') return; searchError = searchText('تعذّر البحث. حاول مجددًا.', 'Search failed. Please try again.'); searchMore = true; }
+  finally { if (generation === searchGeneration) { searchLoading = false; drawPal(); } }
+}
+function resetSearch() { clearTimeout(searchTimer); searchGeneration++; if (searchController) searchController.abort(); searchItems = []; searchMore = false; searchLoading = false; searchError = ''; sel = -1; drawPal(); }
+function updateSearchPlaceholder() { const key = 'ابحث عن منتج أو قسم…'; $('palIn').placeholder = document.documentElement.lang === 'en' ? (CONTENT?.i18n?.[key] || 'Search projects or services…') : (CONTENT?.ar?.[key] || 'ابحث عن مشروع أو خدمة…'); }
+const openPal = () => { if ($('drawer').classList.contains('open')) setDrawerOpen(false); if (!$('pal').open) { $('palIn').value = ''; updateSearchPlaceholder(); resetSearch(); $('pal').show(); } $('openSearch').setAttribute('aria-expanded', 'true'); $('palIn').focus(); };
+$('openSearch').setAttribute('aria-controls', 'pal'); $('openSearch').setAttribute('aria-expanded', 'false');
+$('openSearch').onclick = () => { if ($('pal').open) $('pal').close(); else openPal(); };
+addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPal(); } else if (e.key === 'Escape' && $('pal').open) { e.preventDefault(); $('pal').close(); $('openSearch').focus(); } else if (e.key === 'Escape' && $('drawer').classList.contains('open')) { e.preventDefault(); setDrawerOpen(false); $('burger').focus(); } });
+document.addEventListener('pointerdown', e => { if ($('pal').open && !$('pal').contains(e.target) && !$('openSearch').contains(e.target)) $('pal').close(); });
+$('palIn').addEventListener('input', () => { resetSearch(); if ($('palIn').value.trim()) { searchLoading = true; drawPal(); searchTimer = setTimeout(() => loadSearch(), 300); } });
 $('palIn').addEventListener('keydown', e => {
-  const as = $('palList').querySelectorAll('a');
-  if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, as.length - 1); drawPal(); e.preventDefault(); }
-  if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); drawPal(); e.preventDefault(); }
-  if (e.key === 'Enter' && as[sel]) { e.preventDefault(); as[sel].click(); }
+  if (e.key === 'ArrowDown' && searchItems.length) { sel = Math.min(sel + 1, searchItems.length - 1); drawPal(); $('palList').querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); e.preventDefault(); }
+  if (e.key === 'ArrowUp' && searchItems.length) { sel = Math.max(sel < 0 ? 0 : sel - 1, 0); drawPal(); $('palList').querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); e.preventDefault(); }
+  if (e.key === 'Enter' && searchItems.length) { e.preventDefault(); $('palList').querySelector(`[data-search-result="${Math.max(sel, 0)}"]`)?.click(); }
 });
-$('palList').addEventListener('click', e => { if (e.target.closest('a')) $('pal').close(); });
-$('pal').addEventListener('click', e => { if (e.target === $('pal')) $('pal').close(); });
+$('palList').addEventListener('click', async e => { const a = e.target.closest('[data-search-result]'); if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault();
+  const item = searchItems[+a.dataset.searchResult], generation = searchGeneration; if (!item || searchLoading) return;
+  searchLoading = true; searchError = ''; drawPal();
+  try { const r = await fetch(API() + '/api/content'); if (!r.ok) throw new Error('Catalogue unavailable'); const content = await r.json(); if (generation !== searchGeneration) return;
+    const target = (item.type === 'project' ? content.projects : content.services)?.find(x => x.id === item.id); if (!target) throw new Error('Record no longer available');
+    syncSearchCatalog(content); const href = item.type === 'project' ? '/projects/' + encodeURIComponent(target.slug) : '/services#service-' + encodeURIComponent(target.id);
+    $('pal').close(); window.__searchNavigate(href);
+  } catch (err) { if (generation === searchGeneration) searchError = searchText('تعذّر فتح النتيجة. حدّث البحث وحاول مجددًا.', 'Could not open this result. Refresh the search and try again.'); }
+  finally { if (generation === searchGeneration) { searchLoading = false; drawPal(); } }
+});
+$('pal').addEventListener('close', () => { if (!$('pal').open) { $('openSearch').setAttribute('aria-expanded', 'false'); resetSearch(); } });
+function containSearchScroll(e, delta) { const list = $('palList'); if (delta && (list.scrollHeight <= list.clientHeight || (delta < 0 && list.scrollTop <= 0) || (delta > 0 && list.scrollTop + list.clientHeight >= list.scrollHeight - 1))) e.preventDefault(); }
+let searchTouchY = 0;
+$('palList').addEventListener('wheel', e => containSearchScroll(e, e.deltaY), { passive: false });
+$('palList').addEventListener('touchstart', e => { if (e.touches.length === 1) searchTouchY = e.touches[0].clientY; }, { passive: true });
+$('palList').addEventListener('touchmove', e => { if (e.touches.length !== 1) return; const y = e.touches[0].clientY; containSearchScroll(e, searchTouchY - y); searchTouchY = y; }, { passive: false });
 
 /* ===== الصفحات الفرعية: موجّه بسيط بالروابط #/اسم-الصفحة ===== */
 (() => {
@@ -1513,13 +1600,16 @@ const ST = { live: ['متاح الآن', '#3ddc97'], prep: ['قيد التجهي
 const legal = p => hero(p, null) + `<section class="sec legal"><div class="wrap"><p class="lupd rv">${esc(p.updated)}</p><div class="lgrid"><nav class="ltoc rv" aria-label="${esc(p.nav)}">${p.secs.map((x, i) => `<a href="${routes.toPath(p.id)}#lg-${i}"><span>${String(i + 1).padStart(2, '0')}</span>${esc(x[0])}</a>`).join('')}</nav><div class="lbody">${p.secs.map((x, i) => `<article class="lsec rv" id="lg-${i}"><h2><span>${String(i + 1).padStart(2, '0')}</span>${esc(x[0])}</h2>${x[1].map(t => `<p>${esc(t)}</p>`).join('')}${x[2].length ? `<ul class="ck">${x[2].map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</article>`).join('')}</div></div></div></section>`;
 /* خدمات «ما الذي نبنيه لك»: ست بطاقات بكل صفحة، ويظهر الترقيم فقط إذا زادت عن ست */
 const SVPP = 6; let svPg = 1;
-const svCards = on => SVC.slice((svPg - 1) * SVPP, svPg * SVPP).map((s, i) => `<div class="pc rv${on ? ' rise in' : ''}" style="transition-delay:${(i % 3) * .08}s"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${s[2]}</svg>${esc(s[0])}</h3><p>${esc(s[1])}</p></div>`).join('');
+const svCards = on => SVC.slice((svPg - 1) * SVPP, svPg * SVPP).map((s, i) => `<div${s[3] ? ` id="service-${esc(s[3])}"` : ''} class="pc rv${on ? ' rise in' : ''}" style="transition-delay:${(i % 3) * .08}s"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${s[2]}</svg>${esc(s[0])}</h3><p>${esc(s[1])}</p></div>`).join('');
 const svPagerIn = n => { const en = window.__isEN && window.__isEN(), dg = v => en ? String(v) : String(v).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
   const L = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>', Rr = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
   return `<button type="button" data-pg="${svPg - 1}" ${svPg === 1 ? 'disabled' : ''} aria-label="${en ? 'Previous page' : 'الصفحة السابقة'}">${en ? L : Rr}</button>` +
     `<span class="pgn" dir="ltr" aria-live="polite" aria-label="${en ? 'Page ' + svPg + ' of ' + n : 'الصفحة ' + dg(svPg) + ' من ' + dg(n)}"><span class="pgc">${dg(svPg)}</span> / ${dg(n)}</span>` +
     `<button type="button" data-pg="${svPg + 1}" ${svPg === n ? 'disabled' : ''} aria-label="${en ? 'Next page' : 'الصفحة التالية'}">${en ? Rr : L}</button>`; };
 const svPager = () => { const n = Math.ceil(SVC.length / SVPP); return `<nav class="pager" id="svcPager" aria-label="صفحات الخدمات"${n <= 1 ? ' hidden' : ''}>${n > 1 ? svPagerIn(n) : ''}</nav>`; };
+window.__goService = id => { const i = SVC.findIndex(s => s[3] === id), g = $('svcG'); if (i < 0 || !g) return false;
+  const wanted = Math.floor(i / SVPP) + 1; if (svPg !== wanted) { svPg = wanted; g.innerHTML = svCards(true); const pager = $('svcPager'); if (pager) pager.innerHTML = svPagerIn(Math.ceil(SVC.length / SVPP)); g.querySelectorAll('.pc').forEach(c => c.addEventListener('pointermove', ev => { const r = c.getBoundingClientRect(); c.style.setProperty('--px', (ev.clientX - r.left) + 'px'); c.style.setProperty('--py', (ev.clientY - r.top) + 'px'); })); }
+  const card = document.getElementById('service-' + id); if (!card) return false; card.classList.add('in'); requestAnimationFrame(() => { card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); card.setAttribute('tabindex', '-1'); card.focus({ preventScroll: true }); }); return true; };
 page.addEventListener('click', e => { const b = e.target.closest('#svcPager [data-pg]'); if (!b || b.disabled) return;
   svPg = +b.dataset.pg; const g = $('svcG'); if (!g) return; g.innerHTML = svCards(true); $('svcPager').innerHTML = svPagerIn(Math.ceil(SVC.length / SVPP));
   g.querySelectorAll('.pc').forEach(c => c.addEventListener('pointermove', ev => { const r = c.getBoundingClientRect(); c.style.setProperty('--px', (ev.clientX - r.left) + 'px'); c.style.setProperty('--py', (ev.clientY - r.top) + 'px'); }));
@@ -1821,6 +1911,7 @@ function setRoute(id, hash = '', replace = false) {
 function scrollAnchor(hash) {
   if (!hash || hash === '#') return;
   let id; try { id = decodeURIComponent(hash.slice(1)); } catch (e) { return; }
+  if (id.startsWith('service-') && window.__goService && window.__goService(id.slice(8))) return;
   if (id.startsWith('cat-') && window.__goCat && window.__goCat(id.slice(4))) return;
   if (id.startsWith('cat-') && window.__openCat) window.__openCat(id.slice(4));
   const el = document.getElementById(id);
@@ -1841,10 +1932,10 @@ function go(id, push) {
 }
 function closeNavigation(a) {
   const dlg = a.closest('dialog'); if (dlg && dlg.open) dlg.close();
-  $('drawer').classList.remove('open'); $('burger').setAttribute('aria-expanded', false);
+  setDrawerOpen(false);
 }
 document.addEventListener('click', e => {
-  const a = e.target.closest('a[href]'); if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
+  const a = e.target.closest('a[href]'); if (!a || a.hasAttribute('data-search-result') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
   const h = a.getAttribute('href');
   const legacy = routes.fromLegacy(h);
   let url; try { url = new URL(h, location.href); } catch (e) { return; }
@@ -1874,6 +1965,7 @@ function renderLocation() {
   if (hash && id) { let target; try { target = document.getElementById(decodeURIComponent(hash.slice(1))); } catch (e) {} if (target && home.contains(target)) { setRoute(null, hash, true); go(null); } }
   scrollAnchor(hash); lastLocation = location.href;
 }
+window.__searchNavigate = href => { const url = new URL(href, location.href), id = routes.fromPath(url.pathname); setRoute(id, url.hash); lastLocation = ''; renderLocation(); };
 addEventListener('hashchange', renderLocation);
 addEventListener('popstate', renderLocation);
 renderLocation();
@@ -1954,12 +2046,12 @@ window.__go = go;
       walk(document.body); }
     applyKeyed(); updateContactServiceLabels(en); if (window.__contactToastLanguage) window.__contactToastLanguage(); if (window.__contactSeo) window.__contactSeo();
     orbNames(en);
-    const b = document.getElementById('langBtn'); if (b) { b.textContent = en ? 'AR' : 'EN'; b.setAttribute('aria-label', en ? 'العربية' : 'English'); b.lang = en ? 'ar' : 'en'; }
+    document.querySelectorAll('#langBtn,#langBtnMobile').forEach(b => { b.textContent = en ? 'AR' : 'EN'; b.setAttribute('aria-label', en ? 'العربية' : 'English'); b.lang = en ? 'ar' : 'en'; });
     dispatchEvent(new Event('resize'));
   }
   mo = new MutationObserver(ms => { ms.forEach(m => m.addedNodes.forEach(n => walk(n))); initials(); });
   mo.observe(document.body, { childList: true, subtree: true });
-  document.getElementById('langBtn').addEventListener('click', () => { root.lang = isEN() ? 'ar' : 'en'; try { localStorage.setItem('saintra-lang', root.lang); } catch (e) {} apply(); });
+  document.querySelectorAll('#langBtn,#langBtnMobile').forEach(b => b.addEventListener('click', () => { root.lang = isEN() ? 'ar' : 'en'; try { localStorage.setItem('saintra-lang', root.lang); } catch (e) {} apply(); }));
   apply();
 })();
 

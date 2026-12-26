@@ -28,7 +28,7 @@ before(async () => {
   mkdirSync(join(site, 'dashboard')); writeFileSync(join(site, 'dashboard', 'index.html'), '<h1>dashboard</h1>');
   db = openDb(':memory:'); migrate(db);
   bootstrap(db, { adminUser: 'admin', adminPass: PASS, seed });
-  const app = createApp({ db, config: { jwtSecret: 'x'.repeat(40), corsOrigins: ['https://saintra.test'], staticDir: site, orderMax: 3, restoreBackupDir: join(site, 'backups') } });
+  const app = createApp({ db, config: { jwtSecret: 'x'.repeat(40), corsOrigins: ['https://saintra.test'], staticDir: site, uploadDir: join(site, 'uploads'), orderMax: 3, restoreBackupDir: join(site, 'backups') } });
   server = createServer(app); await new Promise(r => server.listen(0, r)); base = 'http://127.0.0.1:' + server.address().port;
 });
 after(() => { server.close(); rmSync(site, { recursive: true, force: true }); });
@@ -48,6 +48,30 @@ test('empty database lists do not regenerate seed records on restart', () => {
   assert.equal(isolated.get('SELECT COUNT(*) AS n FROM services').n, 0); isolated.close();
 });
 
+test('public SQLite search normalizes both languages, categories and paginates all results', async () => {
+  const projectId = 'search-test-project', prefix = 'search-test-service-';
+  try {
+    db.run("INSERT INTO projects (id,name,name_en,kind,kind_en,description,description_en,status,cat,price,sort,created_at,updated_at,details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", projectId, 'إِختبار فريد', 'Unique Search Project', 'تطبيق', 'Mobile App', 'وصف فريد', 'Search project description', 'dev', 'biz', '', 99, '2026-01-01', '2026-01-01', JSON.stringify({ long: 'تفاصيل موسعة', long_en: 'Extensive unique description' }));
+    for (let i = 0; i < 24; i++) db.run("INSERT INTO services (id,orig,name,name_en,description,description_en,price,sort,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", prefix + i, '', 'خدمة اختبار ' + i, 'Searchable Service ' + i, 'وصف خدمة', 'Searchable service description', '', i, '2026-01-01', '2026-01-01');
+    const find = async q => (await req('GET', '/api/search?q=' + encodeURIComponent(q) + '&limit=50')).data.items;
+    assert.ok((await find('اختبار فريد')).some(x => x.id === projectId));
+    assert.ok((await find('UNIQUE SEARCH')).some(x => x.id === projectId));
+    assert.ok((await find('mobile app')).some(x => x.id === projectId));
+    assert.ok((await find('Extensive unique')).some(x => x.id === projectId));
+    assert.ok((await find('Business & institutions')).some(x => x.id === projectId));
+    assert.equal((await find('Searchable Service')).filter(x => x.id.startsWith(prefix)).length, 24);
+    const project = (await find('unique search project')).find(x => x.id === projectId);
+    assert.equal(project.slug, (await req('GET', '/api/content')).data.projects.find(x => x.id === projectId).slug);
+    const ids = []; let offset = 0, more;
+    do { const result = await req('GET', '/api/search?q=Searchable&limit=7&offset=' + offset); assert.equal(result.status, 200); ids.push(...result.data.items.map(x => x.id)); offset += result.data.items.length; more = result.data.hasMore; } while (more);
+    assert.equal(ids.filter(id => id.startsWith(prefix)).length, 24); assert.equal(new Set(ids).size, ids.length);
+    db.run('UPDATE services SET name_en = ? WHERE id = ?', 'Freshly Updated', prefix + '0');
+    assert.ok((await find('freshly updated')).some(x => x.id === prefix + '0'));
+    assert.equal((await req('GET', '/api/search?q=%20')).data.items.length, 0);
+    assert.equal((await req('GET', '/api/search?q=x&limit=51')).status, 422);
+  } finally { db.run('DELETE FROM projects WHERE id = ?', projectId); db.run('DELETE FROM services WHERE id LIKE ?', prefix + '%'); }
+});
+
 test('الدخول', async () => {
   assert.equal((await req('POST', '/api/auth/login', { username: 'admin', password: 'wrong-pass' })).status, 401);
   assert.equal((await req('GET', '/api/admin/applications')).status, 401);
@@ -65,6 +89,23 @@ test('المشاريع: إضافة وتعديل وحذف مع توافق الم�
   assert.equal((await req('GET', '/api/admin/projects')).data.items.find(x => x.id === id).name, 'مشروع معدّل');
   assert.equal((await req('DELETE', '/api/admin/projects/' + id)).status, 200);
   assert.equal((await req('DELETE', '/api/admin/products/' + id)).status, 404);
+});
+
+test('dashboard project and service CRUD is reflected by public search', async () => {
+  const created = [];
+  try {
+    for (const [collection, type] of [['projects', 'project'], ['services', 'service']]) {
+      const oldName = 'SearchCreated' + type, newName = 'SearchEdited' + type;
+      const initial = { name: 'اختبار ' + type, name_en: oldName, desc: 'وصف تجريبي', desc_en: 'test description', ...(type === 'project' ? { status: 'dev', cat: 'trade' } : {}) };
+      const add = await req('POST', '/api/admin/' + collection, initial); assert.equal(add.status, 200); const item = add.data.item; created.push([collection, item.id]);
+      const find = async value => (await req('GET', '/api/search?q=' + encodeURIComponent(value))).data.items;
+      assert.ok((await find(oldName)).some(result => result.id === item.id && result.type === type));
+      const edit = await req('PUT', '/api/admin/' + collection + '/' + item.id, { ...item, name_en: newName }, { 'If-Match': item.updated_at }); assert.equal(edit.status, 200);
+      assert.ok(!(await find(oldName)).some(result => result.id === item.id)); assert.ok((await find(newName)).some(result => result.id === item.id));
+      const del = await req('DELETE', '/api/admin/' + collection + '/' + item.id, undefined, { 'If-Match': edit.data.item.updated_at }); assert.equal(del.status, 200);
+      assert.ok(!(await find(newName)).some(result => result.id === item.id));
+    }
+  } finally { for (const [collection, id] of created) await req('DELETE', '/api/admin/' + collection + '/' + id); }
 });
 
 test('retired order endpoints are unavailable', async () => {

@@ -23,6 +23,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 
 const parseJ = (t, d) => { try { return JSON.parse(t || '') || d; } catch { return d; } };
+const searchNormalize = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[\u0640\u064b-\u065f\u0670\u06d6-\u06ed]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+const SEARCH_CATEGORIES = [['biz', 'الأعمال والمؤسسات', 'Business & institutions'], ['trade', 'التجارة والخدمات', 'Retail & services'], ['move', 'التنقل والخرائط', 'Mobility & maps'], ['fun', 'المجتمع والترفيه', 'Community & entertainment']];
 const rowProject = r => r && ({ id: r.id, logo: r.logo || '', details: parseJ(r.details, {}), name: r.name, name_en: r.name_en, kind: r.kind, kind_en: r.kind_en, desc: r.description, desc_en: r.description_en, status: r.status, cat: r.cat, price: r.price, sort: r.sort, updated_at: r.updated_at });
 const rowService = r => r && ({ id: r.id, orig: r.orig, name: r.name, name_en: r.name_en, desc: r.description, desc_en: r.description_en, price: r.price, sort: r.sort, updated_at: r.updated_at });
 const permissionAliases = perms => { const p = new Set(perms); if (p.has('products') || p.has('projects')) { p.add('projects'); p.add('products'); } return [...p]; };
@@ -46,6 +48,7 @@ export function createApp({ db, config }) {
   const putDoc = (d, updatedAt) => db.run("INSERT INTO content (key, value, updated_at) VALUES ('site', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify(d), updatedAt);
   const projects = () => db.all('SELECT * FROM projects ORDER BY sort, created_at').map(rowProject);
   const services = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(rowService);
+  db.raw.function('saintra_search_normalize', { deterministic: true }, searchNormalize);
 
   function ip(req) {
     if (cfg.trustProxy) { const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim(); if (f) return f; }
@@ -95,6 +98,21 @@ export function createApp({ db, config }) {
   const on = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '/?$'), fn });
 
   on('GET', '/api/health', () => ({ ok: true, time: now() }));
+  on('GET', '/api/search', (req, res, p, url) => {
+    const raw = url.searchParams.get('q') || '', q = searchNormalize(raw);
+    const offsetText = url.searchParams.get('offset') || '0', limitText = url.searchParams.get('limit') || '20';
+    if (raw.length > 200 || !/^\d+$/.test(offsetText) || !/^\d+$/.test(limitText)) throw new HttpError(422, 'نص غير صالح');
+    const offset = Number(offsetText), limit = Number(limitText);
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new HttpError(422, 'نص غير صالح');
+    if (!q) return { items: [], hasMore: false };
+    const doc = getDoc(), categories = SEARCH_CATEGORIES.filter(([id, ar, en]) => [id, ar, en, doc.texts?.[ar]?.ar, doc.texts?.[ar]?.en].some(v => searchNormalize(v).includes(q))).map(c => c[0]);
+    const fields = cols => cols.map(col => `instr(saintra_search_normalize(COALESCE(${col}, '')), ?) > 0`).join(' OR ');
+    const pf = ['name', 'name_en', 'kind', 'kind_en', 'description', 'description_en', 'cat', "CASE WHEN json_valid(details) THEN json_extract(details, '$.long') END", "CASE WHEN json_valid(details) THEN json_extract(details, '$.long_en') END"], sf = ['name', 'name_en', 'description', 'description_en'];
+    const categorySql = categories.length ? ` OR cat IN (${categories.map(() => '?').join(',')})` : '';
+    const rows = db.all(`SELECT * FROM (SELECT 'project' AS type, id, name, name_en, sort, created_at FROM projects WHERE ${fields(pf)}${categorySql} UNION ALL SELECT 'service' AS type, id, name, name_en, sort, created_at FROM services WHERE ${fields(sf)}) ORDER BY type DESC, sort, created_at, id LIMIT ? OFFSET ?`, ...pf.map(() => q), ...categories, ...sf.map(() => q), limit + 1, offset);
+    const list = projects(), content = buildContent(doc, list, []), slugs = new Map(list.map((item, i) => [item.id, content.projects[i].slug]));
+    return { items: rows.slice(0, limit).map(row => ({ type: row.type, id: row.id, name: row.name, name_en: row.name_en, ...(row.type === 'project' ? { slug: slugs.get(row.id) } : {}) })), hasMore: rows.length > limit };
+  });
   for (const path of ['/api/projects', '/api/products']) on('GET', path, () => ({ items: projects().map(({ sort, updated_at, ...p }) => p) }));
   on('GET', '/api/services', () => ({ items: services().map(({ sort, updated_at, ...s }) => s) }));
   on('GET', '/api/content', req => buildContent(getDoc(), projects(), services(), { apiUrl: apiUrlFor(req) }));

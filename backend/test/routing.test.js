@@ -11,6 +11,15 @@ const routing = readFileSync(join(root, 'routing.js'), 'utf8');
 const routeCode = site.slice(site.indexOf('const routes = window.SAINTRA_ROUTES;'), site.indexOf('renderLocation();', site.indexOf("addEventListener('popstate', renderLocation);")) + 'renderLocation();'.length);
 const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'contact'];
 
+test('fixed public header has a matching spacer and keeps anchor clearance', () => {
+  assert.match(site, /header\{position:fixed;top:0;inset-inline:0;/);
+  assert.match(site, /\.header-space\{height:67px\}/);
+  assert.match(site, /<body>\s*<div class="header-space" aria-hidden="true"><\/div>\s*<header>/);
+  assert.match(site, /html\{[^}]*scrollbar-gutter:stable/);
+  const padding = Number(site.match(/html\{[^}]*scroll-padding-top:(\d+)px/)[1]);
+  assert.ok(padding >= 67);
+});
+
 function harness(initial) {
   const entries = [new URL(initial).href]; let index = 0, current = entries[0];
   const location = {};
@@ -30,7 +39,7 @@ function harness(initial) {
     byId: Object.fromEntries(pageIds.map(id => [id, { nav: id }])),
     R: Object.fromEntries(pageIds.map(id => [id, () => id])),
     PROJECTS_BG: 'atoms', raf: 0, reduce: true, cancelAnimationFrame() {}, animate() {},
-    $: id => elements[id], requestAnimationFrame: fn => fn(),
+    $: id => elements[id], requestAnimationFrame: fn => fn(), setDrawerOpen() {},
     addEventListener: (name, fn) => { events[name] = fn; }, projectSlugs: []
   };
   vm.createContext(context);
@@ -112,4 +121,12 @@ test('the moved company vision and legacy chair anchor open on About', () => {
   assert.equal(h.page.innerHTML, 'about'); assert.equal(h.elements.chair.scrolled, 1);
   h.move(-1); assert.equal(h.page.innerHTML, 'services');
   h.move(1); assert.equal(h.page.innerHTML, 'about'); assert.equal(h.elements.chair.scrolled, 2);
+});
+
+test('service card links route to the services page and open the correct card', () => {
+  const h = harness('http://localhost:8787/about'); let opened = '';
+  h.context.window.__goService = id => { opened = id; return true; };
+  h.click('/services#service-example-id');
+  assert.equal(h.location.pathname, '/services'); assert.equal(h.page.innerHTML, 'services');
+  assert.equal(opened, 'example-id');
 });

@@ -304,7 +304,7 @@ test('contact service options follow the published service list and bilingual na
   const start = site.indexOf("const serviceSelect = $('fSvc');"), end = site.indexOf('/* شبكة الاختبارات', start);
   function render(rows) {
     const content = buildContent({}, [], rows), children = [], events = {}, select = { value: '', replaceChildren: (...els) => { children.splice(0, children.length, ...els); }, append: el => children.push(el), querySelectorAll: () => children.filter(x => x.dataset.serviceOption !== undefined), addEventListener: (type, cb) => { events.select = cb; } }, clear = { hidden: true, addEventListener: (type, cb) => { events.clear = cb; } };
-    const c = { CONTENT: content, SVC: [['قديم','وصف','icon']], window: { __I18N: content.i18n }, document: { createElement: () => ({ value: '', textContent: '', dataset: {} }) }, $: id => id === 'fSvc' ? select : clear };
+    const c = { CONTENT: content, SVC: [['قديم','وصف','icon']], SERVICE_DEFAULTS: [['قديم','وصف','icon']], window: { __I18N: content.i18n }, document: { createElement: () => ({ value: '', textContent: '', dataset: {} }) }, $: id => id === 'fSvc' ? select : clear };
     vm.createContext(c); vm.runInContext(serviceLine + '\n' + site.slice(start,end) + '\nthis.labels = updateContactServiceLabels;', c); return { c, children, select, clear, events };
   }
   const initial = render([{ name: 'خدمة أولى', name_en: 'First service' }, { name: 'خدمة ثانية', name_en: 'Second service' }]);
