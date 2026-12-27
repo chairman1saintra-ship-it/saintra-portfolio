@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const site = readFileSync(join(root, 'index.html'), 'utf8');
 const routing = readFileSync(join(root, 'routing.js'), 'utf8');
 const routeCode = site.slice(site.indexOf('const routes = window.SAINTRA_ROUTES;'), site.indexOf('renderLocation();', site.indexOf("addEventListener('popstate', renderLocation);")) + 'renderLocation();'.length);
-const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'contact', 'legal'];
+const pageIds = ['services', 'enterprise', 'products', 'roadmap', 'about', 'privacy', 'terms', 'contact', 'legal'];
 
 test('fixed public header has a matching spacer and keeps anchor clearance', () => {
   assert.match(site, /header\{position:fixed;top:0;inset-inline:0;/);
@@ -28,7 +28,7 @@ function harness(initial) {
   const home = { hidden: false, contains: el => !!el.home }, page = { hidden: true, innerHTML: '', querySelector: () => null }, contactPage = { hidden: true };
   const element = (id, inHome = false) => elements[id] = { home: inHome, scrolled: 0, classList: { remove() {} }, setAttribute() {}, matches: () => false, focus() {}, scrollIntoView() { this.scrolled++; }, click() { this.clicked = true; } };
   for (const id of ['top', 'contact', 'products']) element(id, true);
-  for (const id of ['drawer', 'burger', 'lg-0', 'cat-trade', 'chair']) element(id);
+  for (const id of ['drawer', 'burger', 'lg-0', 'cat-trade', 'chair', 'footerFaq', 'page-faq']) element(id);
   const history = {
     pushState(_state, _title, url) { current = new URL(url, current).href; entries.splice(++index); entries.push(current); },
     replaceState(_state, _title, url) { current = new URL(url, current).href; entries[index] = current; }
@@ -39,7 +39,7 @@ function harness(initial) {
     byId: Object.fromEntries(pageIds.map(id => [id, { nav: id }])),
     R: Object.fromEntries(pageIds.map(id => [id, () => id])),
     PROJECTS_BG: 'atoms', raf: 0, reduce: true, cancelAnimationFrame() {}, animate() {},
-    $: id => elements[id], requestAnimationFrame: fn => fn(), setDrawerOpen() {},
+    $: id => elements[id], requestAnimationFrame: fn => fn(), setDrawerOpen() {}, initFinalCanvas() {},
     addEventListener: (name, fn) => { events[name] = fn; }, projectSlugs: []
   };
   vm.createContext(context);
@@ -66,6 +66,27 @@ test('all public page IDs and legacy fragments map to clean routes', () => {
   assert.equal(r.fromLegacy('#/p/lavie'), 'p/lavie');
   assert.equal(r.toPath('p/lavie'), '/projects/lavie');
   assert.equal(r.fromPath('/dashboard/'), null); assert.equal(r.fromPath('/api/projects'), null);
+});
+
+test('retired page URLs return visitors to Home', () => {
+  for (const url of ['http://localhost:8787/tech', 'http://localhost:8787/#/tech', 'http://localhost:8787/careers', 'http://localhost:8787/#/careers', 'http://localhost:8787/faq', 'http://localhost:8787/#/faq']) {
+    const h = harness(url);
+    assert.equal(h.location.pathname, '/');
+    assert.equal(h.location.hash, '');
+    assert.equal(h.home.hidden, false);
+  }
+});
+
+test('footer FAQ follows the current page and scrolls without leaving it', () => {
+  const h = harness('http://localhost:8787/services');
+  assert.equal(h.elements.footerFaq.hidden, false);
+  assert.equal(h.click('#page-faq').prevented, true);
+  assert.equal(h.location.pathname, '/services'); assert.equal(h.location.hash, '#page-faq');
+  assert.equal(h.elements['page-faq'].scrolled, 1);
+  h.click('/about'); assert.equal(h.elements.footerFaq.hidden, true);
+  h.move(-1); assert.equal(h.location.pathname, '/services'); assert.equal(h.elements.footerFaq.hidden, false);
+  h.click('/enterprise'); assert.equal(h.elements.footerFaq.hidden, false);
+  h.click('/contact'); assert.equal(h.elements.footerFaq.hidden, true);
 });
 
 test('navigation, project links, home anchors, and history use the right URLs', () => {

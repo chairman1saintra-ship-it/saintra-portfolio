@@ -48,6 +48,25 @@ test('empty database lists do not regenerate seed records on restart', () => {
   assert.equal(isolated.get('SELECT COUNT(*) AS n FROM services').n, 0); isolated.close();
 });
 
+test('public content exposes project creation time without changing it on edit', async () => {
+  const id = 'footer-created-at-fixture', created = '2024-01-02T03:04:05.000Z';
+  try {
+    db.run("INSERT INTO projects (id,name,name_en,kind,kind_en,description,description_en,status,cat,price,sort,created_at,updated_at,details) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", id, 'مشروع تجريبي', 'Footer fixture', '', '', '', '', 'dev', 'biz', '', 99, created, '2026-01-01T00:00:00Z', '{}');
+    let response = await req('GET', '/api/content');
+    assert.equal(response.data.projects.find(p => p.id === id).created_at, created);
+    assert.equal(response.data.products.find(p => p.id === id).created_at, created);
+    const script = await req('GET', '/content.js'), preview = { window: {} };
+    vm.runInNewContext(script.data, preview);
+    assert.equal(preview.window.SAINTRA_CONTENT.projects.find(p => p.id === id).created_at, created);
+    db.run('UPDATE projects SET name_en = ?, updated_at = ? WHERE id = ?', 'Edited footer fixture', '2030-01-01T00:00:00Z', id);
+    response = await req('GET', '/api/content');
+    const project = response.data.projects.find(p => p.id === id);
+    assert.equal(project.created_at, created); assert.equal(project.slug, 'edited-footer-fixture');
+    const list = await req('GET', '/api/projects');
+    assert.equal(Object.hasOwn(list.data.items.find(p => p.id === id), 'created_at'), false);
+  } finally { db.run('DELETE FROM projects WHERE id = ?', id); }
+});
+
 test('public SQLite search normalizes both languages, categories and paginates all results', async () => {
   const projectId = 'search-test-project', prefix = 'search-test-service-';
   try {
@@ -74,10 +93,10 @@ test('public SQLite search normalizes both languages, categories and paginates a
 
 test('الدخول', async () => {
   assert.equal((await req('POST', '/api/auth/login', { username: 'admin', password: 'wrong-pass' })).status, 401);
-  assert.equal((await req('GET', '/api/admin/applications')).status, 401);
+  assert.equal((await req('GET', '/api/admin/applications')).status, 404);
   const r = await req('POST', '/api/auth/login', { username: 'admin', password: PASS }); assert.equal(r.status, 200); token = r.data.token;
   assert.equal((await req('GET', '/api/auth/me')).data.user.username, 'admin');
-  assert.equal((await req('GET', '/api/admin/applications', undefined, { Authorization: 'Bearer abc.def.ghi' })).status, 401);
+  assert.equal((await req('GET', '/api/admin/applications', undefined, { Authorization: 'Bearer abc.def.ghi' })).status, 404);
 });
 
 test('المشاريع: إضافة وتعديل وحذف مع توافق المسارات القديمة', async () => {
@@ -168,21 +187,38 @@ test('conditional content and record updates reject stale revisions without data
   assert.equal((await req('PUT', '/api/admin/projects/' + project.id, project, { 'If-Match': updated.data.item.updated_at })).status, 200);
 });
 
-test('applications preserve imported IDs, validate conflicts and require permission', async () => {
-  const draft = { id: 'legacy-test-1', date: '2026-01-01', name: 'Applicant', phone: '+963944000000', dept: 'Engineering', status: 'new', notes: '' };
-  assert.equal((await req('POST', '/api/admin/applications', draft, { noauth: 1 })).status, 401);
-  const created = await req('POST', '/api/admin/applications', draft); assert.equal(created.status, 200);
-  assert.equal((await req('POST', '/api/admin/applications', draft)).data.item.id, draft.id);
-  assert.equal((await req('POST', '/api/admin/applications', { ...draft, name: 'Changed' })).status, 409);
-  const update = await req('PUT', '/api/admin/applications/' + draft.id, { ...draft, notes: 'Reviewed' }, { 'If-Match': created.data.item.updated_at }); assert.equal(update.status, 200);
-  assert.equal((await req('DELETE', '/api/admin/applications/' + draft.id, undefined, { 'If-Match': created.data.item.updated_at })).status, 409);
-  assert.equal((await req('DELETE', '/api/admin/applications/' + draft.id, undefined, { 'If-Match': update.data.item.updated_at })).status, 200);
+test('legacy FAQs can be assigned and edited without changing unrelated records', async () => {
+  if (!token) { const login = await req('POST', '/api/auth/login', { username: 'admin', password: PASS }); assert.equal(login.status, 200); token = login.data.token; }
+  const raw = db.get("SELECT value, updated_at FROM content WHERE key = 'site'");
+  try {
+    const before = (await req('GET', '/api/admin/content')).data;
+    const record = before.content.faq.find(f => f.id === 'f9'); assert.ok(record);
+    const dashboard = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dashboard', 'index.html'), 'utf8');
+    const start = dashboard.indexOf('const faqPage ='), end = dashboard.indexOf('const COLS =', start);
+    const context = { DICT: {} }; vm.createContext(context);
+    vm.runInContext(dashboard.slice(start, end) + '\nthis.preview = faqForEditor;', context);
+    const edited = { ...context.preview(record), q: 'سؤال معدل', q_en: 'Edited question', a: 'إجابة معدلة', a_en: 'Edited answer' };
+    assert.equal(edited.page, 'services'); assert.equal(record.page, 'faq'); assert.equal(edited.group, record.group);
+    const faq = before.content.faq.map(f => f.id === record.id ? edited : f);
+    const saved = await req('PUT', '/api/admin/content', { faq }, { 'If-Match': before.revision }); assert.equal(saved.status, 200);
+    assert.deepEqual(saved.data.content.faq.filter(f => f.id !== record.id), before.content.faq.filter(f => f.id !== record.id));
+    const publicContent = (await req('GET', '/api/content')).data;
+    assert.ok(publicContent.faq.some(f => f.page === 'services' && f.q === edited.q && f.a === edited.a));
+    assert.equal(publicContent.i18n[edited.q], edited.q_en); assert.equal(publicContent.i18n[edited.a], edited.a_en);
+  } finally { db.run("UPDATE content SET value = ?, updated_at = ? WHERE key = 'site'", raw.value, raw.updated_at); }
+});
+
+test('retired application APIs and permission are unavailable', async () => {
+  for (const [method, path] of [['GET', '/api/admin/applications'], ['POST', '/api/admin/applications'], ['PUT', '/api/admin/applications/old'], ['DELETE', '/api/admin/applications/old']]) {
+    assert.equal((await req(method, path, method === 'POST' || method === 'PUT' ? {} : undefined)).status, 404);
+  }
+  assert.ok(!(await req('GET', '/api/auth/me')).data.user.perms.includes('applications'));
 });
 
 test('super-admin restore verifies a backup, detects stale data and rolls back on failure', async () => {
   async function snapshot() {
     const c = (await req('GET', '/api/admin/content')).data, lists = {};
-    for (const k of ['projects', 'services', 'applications']) lists[k] = (await req('GET', '/api/admin/' + k)).data.items;
+    for (const k of ['projects', 'services']) lists[k] = (await req('GET', '/api/admin/' + k)).data.items;
     const expected = { content: c.revision }; for (const [k, list] of Object.entries(lists)) expected[k] = list.map(x => [String(x.id), x.updated_at]).sort((a, b) => a[0].localeCompare(b[0]));
     return { expected, backup: { version: 2, texts: {}, nums: {}, departments: [], faq: [], settings: {}, ...c.content, ...lists } };
   }
@@ -192,10 +228,11 @@ test('super-admin restore verifies a backup, detects stale data and rolls back o
   const before = await snapshot(), originalName = before.backup.projects[0].name;
   const invalid = await req('POST', '/api/admin/restore', { ...before, confirm: 'NO' }); assert.equal(invalid.status, 422);
   assert.equal((await req('POST', '/api/admin/restore', { ...before, confirm: 'REPLACE_SUPPORTED_RECORDS' }, { noauth: 1 })).status, 401);
-  const changedBackup = structuredClone(before.backup); changedBackup.projects[0].name = 'Restored project'; changedBackup.orders = [{ id: 'legacy-demo-order', arbitrary: 'ignored' }];
+  const changedBackup = structuredClone(before.backup); changedBackup.projects[0].name = 'Restored project'; changedBackup.orders = [{ id: 'legacy-demo-order', arbitrary: 'ignored' }]; changedBackup.applications = [{ id: 'legacy-application', name: 'Preserved in original backup' }];
   changedBackup.texts['يرجى كتابة الاسم'] = { ar: 'استبدال', en: 'Replaced' };
   changedBackup.texts['تم الحفظ بنجاح'] = { ar: 'رسالة جديدة', en: 'New message' };
-  const good = await req('POST', '/api/admin/restore', { expected: before.expected, backup: changedBackup, confirm: 'REPLACE_SUPPORTED_RECORDS' }); assert.equal(good.status, 200);
+  const good = await req('POST', '/api/admin/restore', { expected: before.expected, backup: changedBackup, confirm: 'REPLACE_SUPPORTED_RECORDS' }); assert.equal(good.status, 200); assert.equal(Object.hasOwn(good.data.counts, 'applications'), false);
+  assert.equal(changedBackup.applications[0].id, 'legacy-application');
   const restoredTexts = (await req('GET', '/api/admin/content')).data.content.texts;
   assert.deepEqual(restoredTexts['يرجى كتابة الاسم'], legacy.texts['يرجى كتابة الاسم']); assert.equal(restoredTexts['تم الحفظ بنجاح'], undefined);
   assert.equal((await req('GET', '/api/admin/projects')).data.items[0].name, 'Restored project');
@@ -231,11 +268,11 @@ test('direct public page requests serve the site without changing other routes',
   assert.equal(await (await fetch(base + '/routing.js')).text(), '/* routing asset */');
   assert.equal(await (await fetch(base + '/routing.js?v=contact-1')).text(), '/* routing asset */');
   assert.equal(await (await fetch(base + '/dashboard/')).text(), '<h1>dashboard</h1>');
-  for (const path of ['/dashboard/overview', '/dashboard/messages', '/dashboard/projects', '/dashboard/roadmap', '/dashboard/services', '/dashboard/departments', '/dashboard/faq', '/dashboard/applications', '/dashboard/users', '/dashboard/settings', ...['home', 'navbar', 'footer', 'contact', 'services', 'enterprise', 'projects', 'roadmap', 'about', 'careers', 'tech', 'faq', 'privacy', 'terms', 'general'].map(id => '/dashboard/pages/' + id)]) {
+  for (const path of ['/dashboard/overview', '/dashboard/messages', '/dashboard/projects', '/dashboard/roadmap', '/dashboard/services', '/dashboard/departments', '/dashboard/faq', '/dashboard/users', '/dashboard/settings', ...['home', 'navbar', 'footer', 'contact', 'services', 'enterprise', 'projects', 'roadmap', 'about', 'tech', 'faq', 'privacy', 'terms', 'general'].map(id => '/dashboard/pages/' + id)]) {
     const r = await fetch(base + path); assert.equal(r.status, 200, path); assert.equal(await r.text(), '<h1>dashboard</h1>', path);
   }
   assert.equal((await fetch(base + '/dashboard/pages/home', { method: 'HEAD' })).status, 200);
-  for (const path of ['/dashboard/missing', '/dashboard/missing.js', '/dashboard/pages/unknown']) assert.equal((await fetch(base + path)).status, 404, path);
+  for (const path of ['/dashboard/applications', '/dashboard/pages/careers', '/dashboard/missing', '/dashboard/missing.js', '/dashboard/pages/unknown']) assert.equal((await fetch(base + path)).status, 404, path);
   for (const path of ['/missing', '/missing.js', '/projects/missing.png', '/api/unknown']) assert.equal((await fetch(base + path)).status, 404, path);
   assert.equal((await fetch(base + '/services', { method: 'POST' })).status, 404);
 });

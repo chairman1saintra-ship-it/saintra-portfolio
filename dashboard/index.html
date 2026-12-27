@@ -334,7 +334,9 @@ const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(3
 const today = () => new Date().toISOString().slice(0, 10);
 const KEY = 'saintra-dashboard-v2', APIKEY = 'saintra-dashboard-api', TOKKEY = 'saintra-dashboard-token';
 const DICT = SEED.dict;
+Object.assign(DICT, { 'أقسام الشركة في الصفحة الرئيسية.': 'Company departments on the home page.', 'الأسئلة المحفوظة في مجموعة «عن المشاريع» تظهر في الخدمات، ومجموعة «عن الاستثمار والشراكة» في المؤسسات. تبقى الأسئلة الأخرى محفوظة.': 'Saved questions in the About projects group appear under Services, and Investment & partnership under Enterprise. Other questions remain saved.', 'أسئلة محفوظة (حسب المجموعة)': 'Saved questions (by group)', 'المجموعة (للأسئلة المحفوظة)': 'Group (for saved questions)', 'قنوات التواصل المشتركة تُعدّل من «الإعدادات والتصدير».': 'Shared contact details are edited in Settings and export.', 'أسئلة الخدمات والمؤسسات؛ تبقى الأسئلة السابقة غير المنشورة محفوظة.': 'Services and Enterprise questions; earlier unpublished questions remain saved.' });
 if (window.CompanyInfo) SEED.tabs.push({id:'legal',title:'الشركة والتسجيل',sections: window.CompanyInfo.sections});
+const PAGE_TABS = SEED.tabs.filter(t => !['tech', 'careers', 'faq'].includes(t.id));
 // Kept in sync with the server catalog; legacy drafts remain in local storage.
 const FUNCTIONAL_MESSAGE_KEYS = new Set(["انتظر اكتمال رفع الشهادة","سجّل الدخول بحساب لديه صلاحية الإعدادات","اختر صورة أصغر من 12 ميغابايت","راجع الشهادة ثم اضغط حفظ","صورة الشهادة غير موجودة","مسار الشهادة غير صالح","أدخل رابطًا رسميًا يبدأ بـ https://","ADMIN_PASSWORD يجب أن تكون 10 أحرف على الأقل","JWT_SECRET مطلوب، 32 حرفًا على الأقل","nums غير صالح","texts غير صالح","أرسل البيانات بصيغة JSON","أرسل صورة واحدة","أُرسل الرد إلى بريد العميل","أُضيفت بيانات تجريبية","أُضيفت محادثات تجريبية","أُلغيت التعديلات","اتصلت اللوحة بالخادم","اختر صورة PNG أو JPG أو WebP","اسم الخدمة مطلوب","اسم المتقدّم غير صالح","اسم المستخدم أو كلمة المرور غير صحيحة","اسم المستخدم بالإنجليزي من 3 إلى 40 حرفًا (حروف وأرقام و . _ -)","اسم المستخدم مستخدم من قبل","اسم المشروع مطلوب","اكتب اسمك الكامل.","اكتب الاسم الكامل","اكتب بريدًا إلكترونيًا صحيحًا","اكتب تفاصيل المشروع (حتى 4000 حرف)","اكتب تفاصيل المشروع (من 5 إلى 4000 حرف)","اكتب ردًا أو أرفق ملفًا","اكتب رقم هاتف صحيحًا.","الأسئلة غير صالحة","الأقسام غير صالحة","الإرسال غير مؤكد","الإعدادات غير صالحة","الاسم طويل","التقنيات: حتى 20 تقنية، وكل واحدة حتى 40 حرفًا","الحساب غير موجود أو موقوف","الخادم لا يدعم التحقق من تعارض التعديلات","الخدمة غير صالحة","الرابط يجب أن يبدأ بـ https://","الرد طويل جدًا","الرسالة التي ترد عليها غير موجودة","السنة أربعة أرقام، مثل 2026","السنة يجب أن تكون أربعة أرقام، مثل 2026","السوبر أدمن يملك كل الصلاحيات","الشعار يجب أن يكون صورة PNG أو JPG أو WebP أصغر من 150 كيلوبايت","الصلاحيات غير صالحة","الصورة غير موجودة","الصورة كبيرة جدًا لوضع المعاينة","الصورة يجب أن تكون PNG أو JPG أو WebP","القسم أو الملاحظات أطول من المسموح","القطاع غير صالح","المحادثة غير موجودة","المسار غير موجود","المشرف غير موجود","الملف غير صالح","الملف غير محفوظ في وضع المعاينة","الملف غير موجود","الملف فارغ","النسخة تشير إلى صورة غير موجودة على الخادم","الوصف الكامل أطول من 8000 حرف","انتهت الجلسة، سجّل الدخول من جديد","بريد المرسل غير صالح","بعض المسودات لم تُزامن. راجع الاتصال وأعد المحاولة.","تاريخ إنشاء غير صالح في النسخة","تاريخ غير صالح","تجريبي: لم يُرسل","تحتوي النسخة على قسم أو سؤال غير صالح","تعذّر الإرسال","تعذّر الإرسال الآن. حاول بعد قليل.","تعذّر العثور على خادم الموقع","تعذّر النشر والحفظ الدائم للمسودة في المتصفح. اترك النموذج مفتوحًا وأعد المحاولة.","تعذّر تأكيد نتيجة الإرسال. تحقق من المحادثة قبل إعادة المحاولة.","تعذّر حفظ معرّف الإرسال في المتصفح. فعّل تخزين الجلسة وأعد المحاولة.","تعذّر حفظ معرّف الإرسال في المتصفح. فعّل تخزين المتصفح وأعد المحاولة.","تعذّر حفظ معرّف المسودة محليًا","تعذّر فتح الملف","تعذّرت قراءة الصورة","تعذّرت قراءة النموذج","تغيّر المحتوى على الخادم. حدّث البيانات وراجع المسودة قبل إعادة الحفظ.","تغيّر المحتوى منذ المزامنة؛ راجعه قبل الاستعادة","تغيّر النص على الخادم. هل تريد استبداله بالمسودة المحلية؟","تغيّرت الإعدادات على الخادم. هل تريد استبدال القيم التي عدّلتها؟","تغيّرت البيانات على الخادم. حدّثها وراجع التعديل قبل الحفظ.","تغيّرت القيمة على الخادم. هل تريد استبدالها بالمسودة المحلية؟","تغيّرت قاعدة البيانات أثناء النسخ الاحتياطي. أعد المحاولة","تغيّرت كلمة المرور","تم إرسال رسالتك بنجاح","تم الحذف","تم الحفظ بنجاح","تمت المزامنة","تمت مزامنة الخادم","جارٍ إرسال البريد","جارٍ الإرسال…","حالة المشروع غير معروفة","حالة طلب التوظيف غير معروفة","حجم البيانات كبير جدًا","حجم الصورة أكبر من 5 ميغابايت","حجم الملف أكبر من 10 ميغابايت","حدّث البيانات من الخادم قبل تعديلها","حدّث البيانات من الخادم قبل حذفها","حُدّثت الرسائل","حُذف الحساب","حُذفت البيانات التجريبية","حُذفت البيانات التجريبية محليًا","حُذفت المحادثة","حُفظ الرد في المعاينة، ولم يُرسل لأحد","حُفظ الرد وقبله خادم البريد للإرسال","حُفظ الرد وما زال الإرسال قيد المعالجة.","حُفظ الرد. لن يصل إلى العميل قبل تشغيل الخادم وربط بريد الشركة","حُفظ الرد. لن يصل إلى العميل قبل ربط بريد الشركة","حُفظ الرد، لكن نتيجة الإرسال غير مؤكدة. تحقق قبل إعادة الإرسال.","حُفظ الرد، وتعذّر إرساله بالبريد","حُفظت البيانات التجريبية محليًا","خطأ في الخادم","رجع النص الأصلي. اضغط «حفظ» لاعتماده","رسائل كثيرة. حاول بعد قليل.","رفض خادم البريد الإرسال","رفع الملفات غير متاح هنا","رقم الهاتف غير صالح","رقم غير صالح","ستعود كل نصوص الصفحات والأرقام إلى نصوص الموقع الأصلية. متأكد؟","سجّل الدخول أولًا","سجّل الدخول إلى خادم الموقع قبل إرسال الرد","سجّل الدخول إلى خادم الموقع قبل تعديل المحادثة","صورة غير صالحة في معرض الصور","صيغة JSON غير صالحة","طلب التوظيف غير موجود","طلب توظيف بالمعرّف نفسه يحتوي بيانات مختلفة","عادت النصوص للأصل","عملية الإرسال غير موجودة","عُلّمت كغير مقروءة","غير موجود","فشل إرسال البريد","في وضع المعاينة: الملف حتى 1 ميغابايت","قائمتا المشاريع القديمتان مختلفتان؛ راجع النسخة قبل الاستعادة","قبله خادم البريد للإرسال","قبله خادم البريد للإرسال؛ لا يؤكد ذلك وصوله","قد يكون الرد السابق أُرسل. هل تؤكد إعادة الإرسال مع احتمال التكرار؟","قوائم النسخة غير صالحة","قيمة إعداد طويلة","كلمة المرور 10 أحرف على الأقل","كلمة المرور الجديدة 10 أحرف على الأقل","كلمة المرور الحالية غير صحيحة","لا يمكنك إيقاف حسابك","لا يمكنك حذف حسابك","لا يوجد ما يُحدَّث","لا يُحذف حساب السوبر أدمن","لم تُعد محاولة الإرسال.","لم يُحفظ الملف","لم يُرسل بعد: بريد الشركة غير مربوط","لم يُرسل: بريد الشركة غير مضبوط","ليست لديك صلاحية حفظ الإعدادات","ليست لديك صلاحية لهذا القسم","محاولات كثيرة. حاول بعد ربع ساعة.","محتوى الملف لا يطابق نوعه","محتوى النسخة غير مكتمل","معرض الصور: حتى 12 صورة","معرّف طلب التوظيف غير صالح","معرّف عملية الإرسال غير صالح","ملف واحد فقط في كل رد","ملف واحد فقط في كل رسالة","نتيجة الإرسال غير مؤكدة؛ تحقق قبل إعادة الإرسال","نص طويل جدًا","نص غير صالح","نوع الملف غير مسموح","نوع الملف غير مسموح. المسموح: وورد، PDF، إكسل، باوربوينت، والصور.","هذا الحساب موقوف","هذه نسخة معاينة: الإرسال يعمل بعد ربط الموقع بخادم ساينترا.","هل تريد حذف الخدمة التالية؟","وصل بالبريد","وصلت رسالتك. سنرد عليك على بريدك الإلكتروني قريبًا.","يرجى توضيح تفاصيل المشروع","يرجى كتابة الاسم","يرجى كتابة بريد إلكتروني صحيح","يرجى كتابة رقم هاتف صحيح","يلزم تأكيد صريح ونسخة صالحة للاستعادة","يلزم تسجيل الدخول ومزامنة الخادم قبل الحفظ"]);
 // Render only built-in portfolio copy with the new terminology; stored edits retain their original keys and values.
@@ -345,9 +347,8 @@ const projectText = s => projectCopy.get(s) || s;
 // Page identifiers stay unchanged because they are part of saved site content and hash routes.
 const projectTab = SEED.tabs.find(t => t.id === 'products'); if (projectTab) projectTab.title = 'المشاريع';
 const STATUS = { live: 'متاح الآن', prep: 'قيد التجهيز', dev: 'قيد التطوير', soon: 'قريبًا', later: 'لاحقًا' };
-const AST = { new: 'جديد', progress: 'قيد المراجعة', done: 'مقبول', rej: 'معتذر عنه' };
 const CAT = Object.fromEntries(SEED.CATS.filter(c => c[0] !== 'all'));
-const PAGEN = Object.fromEntries(SEED.PAGES);
+const PAGEN = Object.fromEntries(SEED.PAGES.filter(([id]) => ['services', 'enterprise'].includes(id)));
 const en = s => DICT[s] || '';
 
 /* ===== البيانات ===== */
@@ -360,7 +361,7 @@ function fresh() {
     services: SEED.SVC.map(s => ({ id: uid(), orig: s[0], name: s[0], name_en: en(s[0]), desc: s[1], desc_en: en(s[1]), price: '' })),
     departments: SEED.DEPTS.map(d => ({ id: uid(), ar: d, en: en(d) })),
     faq: SEED.FAQ.map(f => ({ id: uid(), page: f.page, group: f.group, group_en: en(f.group), q: f.q, q_en: en(f.q), a: f.a, a_en: en(f.a) })),
-    applications: [], threads: []
+    threads: []
   };
 }
 // Old backups and live snapshots use products. Keep their contents and accept either format.
@@ -373,7 +374,8 @@ if (DB && DB.version === 2) { DB.settings = { ...fresh().settings, ...DB.setting
 if (!DB || DB.version !== 2) {
   const old = (() => { try { return JSON.parse(localStorage.getItem('saintra-dashboard-v1') || 'null'); } catch (e) { return null; } })();
   DB = fresh();
-  if (old) DB.applications = old.applications || [];
+  // Keep old local records opaque; the retired feature never reads or syncs them.
+  if (old) for (const key of ['applications', 'applicationDrafts', 'applicationDraftBackend']) if (Object.prototype.hasOwnProperty.call(old, key)) DB[key] = old[key];
 }
 // Keep existing local text edits as drafts until they are confirmed on the server.
 if (!DB.pageTextDrafts || typeof DB.pageTextDrafts !== 'object' || Array.isArray(DB.pageTextDrafts)) DB.pageTextDrafts = { ...(DB.texts || {}) };
@@ -381,7 +383,6 @@ if (!DB.pageTextBases || typeof DB.pageTextBases !== 'object' || Array.isArray(D
 if (!DB.pageTextConflicts || typeof DB.pageTextConflicts !== 'object' || Array.isArray(DB.pageTextConflicts)) DB.pageTextConflicts = {};
 if (!DB.pageValueDrafts || typeof DB.pageValueDrafts !== 'object' || Array.isArray(DB.pageValueDrafts)) DB.pageValueDrafts = {};
 if (!DB.pageValueConflicts || typeof DB.pageValueConflicts !== 'object' || Array.isArray(DB.pageValueConflicts)) DB.pageValueConflicts = {};
-if (!Array.isArray(DB.applicationDrafts)) DB.applicationDrafts = (DB.applications || []).filter(x => !x.sample).map(x => ({ ...x }));
 let tt; const toast = t => { const el = $('toast'); el.textContent = typeof tr === 'function' ? tr(t) : t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2000); };
 let st; const save = (sync = true) => { if (!projectConflicts.has(DB)) DB.products = DB.projects; DB.updated = new Date().toISOString(); try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) { memOnly = true; } renderNav(); if (sync && online()) { clearTimeout(st); st = setTimeout(pushContent, 700); } if (typeof liveSave === 'function') liveSave(); };
 const hasTextDraft = k => Object.prototype.hasOwnProperty.call(DB.pageTextDrafts || {}, k);
@@ -404,8 +405,6 @@ const API = { url: '', token: '', state: 'off', user: null };
 let storedBackend = '', storedToken = '', storedUser = null, backendDiscovered = false, serverReady = false, lastSyncError = '';
 try { storedBackend = (JSON.parse(localStorage.getItem(APIKEY) || '{}').url || '').replace(/\/+$/, ''); storedToken = sessionStorage.getItem(TOKKEY) || ''; storedUser = JSON.parse(sessionStorage.getItem(TOKKEY + '-user') || 'null'); } catch (e) {}
 API.url = storedBackend || SAME_ORIGIN_API; API.token = storedBackend ? storedToken : ''; API.user = API.token ? storedUser : null;
-if (!Object.prototype.hasOwnProperty.call(DB, 'applicationDraftBackend')) DB.applicationDraftBackend = storedBackend;
-DB.applicationDrafts = DB.applicationDrafts.map(x => x.id ? x : { ...x, id: uid() });
 function contentApiUrl(script) {
   const marker = /window\.SAINTRA_CONTENT\s*=\s*/.exec(script); if (!marker) return '';
   const start = script.indexOf('{', marker.index + marker[0].length); if (start < 0) return '';
@@ -441,8 +440,7 @@ async function pull() {
   serverReady = false;
   try {
   const me = await api('GET', '/api/auth/me'); API.user = me.user; try { sessionStorage.setItem(TOKKEY + '-user', JSON.stringify(me.user)); } catch (e) {}
-  const none = { items: [] };
-  const [c, p, s, a] = await Promise.all([api('GET', '/api/admin/content'), api('GET', '/api/admin/projects'), api('GET', '/api/admin/services'), can('applications') ? api('GET', '/api/admin/applications') : none]);
+  const [c, p, s] = await Promise.all([api('GET', '/api/admin/content'), api('GET', '/api/admin/projects'), api('GET', '/api/admin/services')]);
   preserveLocalData();
   contentRevision = typeof c.revision === 'string' ? c.revision : null;
   const d = c.content || {};
@@ -465,8 +463,6 @@ async function pull() {
     else DB.pageValueConflicts[key] = true;
   }
   DB.serverNumSnapshot = { ...DB.nums }; DB.serverSettingsSnapshot = { ...DB.settings };
-  const sampleApplications = (DB.applications || []).filter(x => x.sample);
-  DB.applications = [...a.items, ...sampleApplications];
   serverReady = true; let syncError = false;
   const canSyncTexts = can('content') && Object.keys(safeDrafts).length;
   if ((canSyncTexts || Object.keys(safeValues).length) && contentRevision !== null) {
@@ -479,10 +475,6 @@ async function pull() {
     else { DB.texts = texts; DB.nums = nums; DB.settings = settings; syncError = true; }
   }
   if ((canSyncTexts || Object.keys(safeValues).length) && contentRevision === null) syncError = true;
-  if (can('applications') && (!DB.applicationDraftBackend || DB.applicationDraftBackend === API.url)) {
-    save(false); // Persist generated draft IDs before any idempotent import attempt.
-    for (const draft of [...DB.applicationDrafts]) { try { if (memOnly) throw new Error('تعذّر حفظ معرّف المسودة محليًا'); const saved = await api('POST', '/api/admin/applications', draft); if (!DB.applications.some(x => x.id === saved.item.id)) DB.applications.push(saved.item); DB.applicationDrafts = DB.applicationDrafts.filter(x => x.id !== draft.id); save(false); } catch (e) { syncError = true; toast('بعض طلبات التوظيف المحلية لم تُزامن: ' + e.message); } }
-  }
   save(false); setConn(syncError ? 'err' : 'on');
   if (syncError) throw new Error('بعض المسودات لم تُزامن. راجع الاتصال وأعد المحاولة.');
   lastSyncError = '';
@@ -533,8 +525,8 @@ const chip = (v, o) => `<span class="chip c-${esc(v)}">${esc(o[v] || v || '—')
 
 const NAV = [
   ['', [['overview', 'نظرة عامة', 'home'], ['messages', 'الرسائل', 'chat']]],
-  ['صفحات الموقع', SEED.tabs.map(t => ['page:' + t.id, t.title, ['navbar', 'footer'].includes(t.id) ? 'layout' : 'doc'])],
-  ['البيانات', [['projects', 'قائمة المشاريع', 'box'], ['roadmap', 'خارطة المشاريع', 'road'], ['services', 'قائمة الخدمات', 'tool'], ['departments', 'قائمة الأقسام', 'grid'], ['faq', 'قائمة الأسئلة', 'q'], ['applications', 'طلبات التوظيف', 'team']]],
+  ['صفحات الموقع', PAGE_TABS.map(t => ['page:' + t.id, t.title, ['navbar', 'footer'].includes(t.id) ? 'layout' : 'doc'])],
+  ['البيانات', [['projects', 'قائمة المشاريع', 'box'], ['roadmap', 'خارطة المشاريع', 'road'], ['services', 'قائمة الخدمات', 'tool'], ['departments', 'قائمة الأقسام', 'grid'], ['faq', 'قائمة الأسئلة', 'q']]],
   ['', [['users', 'المشرفون والصلاحيات', 'shield'], ['settings', 'الإعدادات والتصدير', 'gear']]]
 ];
 const dashboardPath = v => v.startsWith('page:') ? '/dashboard/pages/' + (v.slice(5) === 'products' ? 'projects' : v.slice(5)) : '/dashboard/' + v;
@@ -542,7 +534,7 @@ const dashboardView = path => {
   if (/^\/dashboard\/?(?:index\.html)?$/.test(path)) return 'overview';
   const m = path.match(/^\/dashboard\/(?:pages\/([a-z-]+)|([a-z-]+))\/?$/);
   if (!m) return 'overview';
-  if (m[1]) { const id = m[1] === 'projects' ? 'products' : m[1]; return SEED.tabs.some(t => t.id === id) ? 'page:' + id : 'overview'; }
+  if (m[1]) { const id = m[1] === 'projects' ? 'products' : m[1]; return PAGE_TABS.some(t => t.id === id) ? 'page:' + id : 'overview'; }
   return NAV.some(([, items]) => items.some(([id]) => id === m[2] && !id.startsWith('page:'))) ? m[2] : 'overview';
 };
 let cur = 'overview';
@@ -563,7 +555,7 @@ function restoreSidebar() {
 $('side').addEventListener('scroll', () => { if (sidebarReady) rememberSidebar(); }, { passive: true });
 function renderNav() {
   const side = $('side'), scrollTop = side.scrollTop;
-  $('nav').innerHTML = NAV.map(([g, items]) => { items = items.filter(([k]) => can(VIEW_PERM(k)) || (k === 'users' && !online())); return !items.length ? '' : (g ? `<div class="grp">${g}</div>` : '') + items.map(([k, t, i]) => { const n = k === 'messages' ? unreadCount() : k === 'applications' ? DB.applications.filter(o => o.status === 'new').length : 0;
+  $('nav').innerHTML = NAV.map(([g, items]) => { items = items.filter(([k]) => can(VIEW_PERM(k)) || (k === 'users' && !online())); return !items.length ? '' : (g ? `<div class="grp">${g}</div>` : '') + items.map(([k, t, i]) => { const n = k === 'messages' ? unreadCount() : 0;
     return `<button data-v="${k}" class="${k === cur ? 'on' : ''}">${ic(i)}${esc(t)}${n ? `<span class="n">${n}</span>` : ''}</button>`; }).join(''); }).join('');
   side.scrollTop = scrollTop;
 }
@@ -599,13 +591,33 @@ function fieldHTML(f, n) {
 const secEdited = s => s.fields.some(f => f.t === 'num' ? Object.prototype.hasOwnProperty.call(DB.pageValueDrafts || {}, 'n:' + f.k) || DB.nums[f.k] !== undefined && String(DB.nums[f.k]) !== String(f.v) : f.t === 'set' ? Object.prototype.hasOwnProperty.call(DB.pageValueDrafts || {}, 's:' + f.k) : !!DB.texts[f.k] || hasTextDraft(f.k));
 const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 let editingSecs = 0;
+function visiblePageSections(source, id) {
+  const hidden = {
+    home: { 'عشرة أقسام تعمل كفريق واحد': ['التقنيات'] },
+    navbar: { 'القائمة العلوية وشريط الإعلان': ['التقنيات', 'انضم إلينا', 'الأسئلة الشائعة'] },
+    footer: { 'التذييل': ['التقنيات', 'انضم إلينا', 'سوريا', 'من 9 صباحًا حتى 5 مساءً بتوقيت سوريا'], 'بيانات التواصل والشبكات في التذييل': ['phone', 'email', 'hours', 'facebook', 'linkedin', 'instagram'] },
+    legal: { 'قنوات التواصل المشتركة مع التذييل': ['phone', 'email', 'whatsapp'] },
+    services: { 'قو': ['قو'] },
+    about: { 'هل تريد أن تعمل معنا؟': ['انضم إلى فريقنا', 'عشرة أقسام ترحّب بأصحاب الشغف والمهارة.', 'انضم إلينا'] },
+    privacy: { 'البيانات التي نجمعها': ['البيانات التي ترسلها في طلب التوظيف.'] },
+    enterprise: { 'القسم الأول (العنوان)': ['تعرّف على «أمان»'] },
+    general: { 'رسائل وأزرار عامة': ['الأسئلة الشائعة · ساينترا', 'التقنيات · ساينترا', 'انضم إلينا · ساينترا', 'كلمة رئيس مجلس الإدارة'] }
+  };
+  const seen = new Set();
+  return source.sections.map(sec => ({ ...sec, fields: sec.fields.filter(f => {
+    if ((hidden[id]?.[sec.title] || []).includes(f.k)) return false;
+    const key = (f.t === 'num' || f.t === 'set' ? f.t : 'text') + ':' + f.k;
+    if (seen.has(key)) return false; seen.add(key); return true;
+  }) })).filter(sec => sec.fields.length);
+}
 function pageView(id) {
-  const T = SEED.tabs.find(t => t.id === id);
+  const source = SEED.tabs.find(t => t.id === id);
+  const T = { ...source, sections: visiblePageSections(source, id) };
   const notes = { legal: 'تظهر هذه البيانات في صفحة الشركة وعن ساينترا والتذييل. اترك العنوان والهاتف والبريد فارغة لإخفائها. تحتاج إلى صلاحية الإعدادات لتعديل الصورة والروابط وبيانات التواصل.', products: 'أسماء المشاريع ووصفها وحالتها تُعدَّل من «قائمة المشاريع».', services: 'بطاقات الخدمات الست تُعدَّل من «قائمة الخدمات».', faq: 'الأسئلة وإجاباتها تُعدَّل من «قائمة الأسئلة».', careers: 'أسماء الأقسام تُعدَّل من «قائمة الأقسام».', privacy: 'هذه النصوص مسودة أولى كتبناها لك. راجعها مع محامٍ قبل نشر الموقع رسميًا.', terms: 'هذه النصوص مسودة أولى كتبناها لك. راجعها مع محامٍ قبل نشر الموقع رسميًا.', home: 'المشاريع والخدمات والأقسام تُعدَّل من قوائمها في «البيانات». الأرقام حقل واحد، وكل نص حقلان: عربي وإنجليزي.' };
   editingSecs = 0;
   head(T.title, 'كل قسم من الصفحة في كارد. افتح الكارد واضغط «تعديل» لتعدّل نصوصه، ثم «حفظ».', `<button class="btn" id="openAll">فتح الكل</button><button class="btn" id="closeAll">إغلاق الكل</button>`);
   const secHTML = (s, i) => { let n = 0; return `<details class="acc" data-sec="${i}"><summary><span class="ix">${i + 1}</span><span>${esc(s.title)}</span><span class="meta">${secEdited(s) ? '<span class="edited">معدّل</span>' : ''}${s.fields.length} حقل<span class="edi" data-edit="${i}" role="button" tabindex="0" title="تعديل هذا القسم" aria-label="تعديل هذا القسم">${PEN}</span>${chev}</span></summary><div class="fields"><div class="edbar"><span class="edst">الحقول مقفلة. اضغط «تعديل» لتغييرها.</span><button type="button" class="btn sm" data-edit="${i}">${PEN}تعديل</button></div>${s.fields.map(f => fieldHTML(f, ++n)).join('')}<div class="edfoot" hidden><button type="button" class="btn pri" data-save="${i}">حفظ</button><button type="button" class="btn" data-cancel="${i}">إلغاء</button></div></div></details>`; };
-  $('view').innerHTML = `${Object.keys(DB.pageTextConflicts || {}).length || Object.keys(DB.pageValueConflicts || {}).length ? '<div class="note">تغيّرت بعض القيم على الخادم. راجع المسودات واحفظها بعد تأكيد الاستبدال.</div>' : Object.keys(DB.pageTextDrafts || {}).some(k => !FUNCTIONAL_MESSAGE_KEYS.has(k)) || Object.keys(DB.pageValueDrafts || {}).length ? '<div class="note">توجد مسودات محفوظة محليًا وستُزامن عند الاتصال إذا لم تتعارض مع الخادم.</div>' : ''}${notes[id] ? `<div class="note">${notes[id]}</div>` : ''}<div class="pgtools"><input class="search" id="fq" placeholder="ابحث عن نص في هذه الصفحة…"></div>${T.sections.map(secHTML).join('')}`;
+  $('view').innerHTML = `${Object.keys(DB.pageTextConflicts || {}).length || Object.keys(DB.pageValueConflicts || {}).length ? '<div class="note">تغيّرت بعض القيم على الخادم. راجع المسودات واحفظها بعد تأكيد الاستبدال.</div>' : Object.keys(DB.pageTextDrafts || {}).some(k => !FUNCTIONAL_MESSAGE_KEYS.has(k)) || Object.keys(DB.pageValueDrafts || {}).length ? '<div class="note">توجد مسودات محفوظة محليًا وستُزامن عند الاتصال إذا لم تتعارض مع الخادم.</div>' : ''}${notes[id] ? `<div class="note">${notes[id]}</div>` : ''}${['footer', 'legal'].includes(id) ? '<div class="note">قنوات التواصل المشتركة تُعدّل من «الإعدادات والتصدير».</div>' : ''}<div class="pgtools"><input class="search" id="fq" placeholder="ابحث عن نص في هذه الصفحة…"></div>${T.sections.map(secHTML).join('')}`;
   $('openAll').onclick = () => $('view').querySelectorAll('.acc').forEach(d => d.open = true);
   $('closeAll').onclick = () => $('view').querySelectorAll('.acc').forEach(d => d.open = false);
   $('fq').oninput = e => { const q = e.target.value.trim().toLowerCase(); $('view').querySelectorAll('.acc').forEach(d => { let any = false; d.querySelectorAll('.fr').forEach(r => { const hit = !q || r.dataset.s.toLowerCase().includes(q) || [...r.querySelectorAll('textarea,input')].some(x => x.value.toLowerCase().includes(q)); r.classList.toggle('hide', !hit); any = any || hit; }); d.hidden = !any; if (q) d.open = any; }); };
@@ -651,7 +663,7 @@ function overview() {
   head('نظرة عامة', 'ملخص محسوب مباشرة من بيانات اللوحة.');
   const byS = Object.keys(STATUS).map(k => [STATUS[k], DB.projects.filter(p => p.status === k).length]), mxS = Math.max(1, ...byS.map(b => b[1]));
   const edits = Object.keys(DB.texts).length + Object.keys(DB.nums).length;
-  const sample = DB.applications.some(x => x.sample);
+  const sample = (DB.threads || []).some(x => x.sample);
   $('view').innerHTML = `${sample ? '<div class="note warn">في اللوحة بيانات تجريبية للتجربة فقط. احذفها من الإعدادات قبل الاعتماد على الأرقام.</div>' : ''}
   <div class="kpis">
     <div class="card kpi"><span>المشاريع</span><b>${DB.projects.length}</b><small>${DB.projects.filter(p => p.status === 'live').length} متاح الآن</small></div>
@@ -662,6 +674,15 @@ function overview() {
 }
 
 /* ===== قوائم البيانات ===== */
+const faqPage = r => r.page === 'faq' ? ({ 'عن المشاريع': 'services', 'عن الاستثمار والشراكة': 'enterprise' }[r.group] || '') : r.page;
+const publicFaq = r => ['services', 'enterprise'].includes(faqPage(r));
+function faqForEditor(r) {
+  if (!r) return r;
+  const preview = { ...r, page: faqPage(r) };
+  if (r.page !== 'faq' || r.group !== 'عن المشاريع' || r.q !== 'هل تقدّمون عرضًا تجريبيًا للمنتجات؟') return preview;
+  const wording = text => String(text || '').replace(/المنتجات/g, 'المشاريع').replace(/منتجات/g, 'مشاريع').replace(/\bproducts\b/gi, word => word[0] === 'P' ? 'Projects' : 'projects').replace(/\bproduct\b/gi, word => word[0] === 'P' ? 'Project' : 'project');
+  return { ...preview, q: wording(r.q), q_en: wording(r.q_en || DICT[r.q]), a: wording(r.a), a_en: wording(r.a_en || DICT[r.a]) };
+}
 const COLS = {
   projects: { title: 'قائمة المشاريع', sub: 'مشاريع ساينترا كما تظهر في الموقع، بالعربي والإنجليزي.', one: 'مشروع', remote: 'projects',
     fields: [{ k: 'logo', l: 'شعار المشروع', t: 'logo', full: 1 }, { k: 'name', l: 'اسم المشروع', req: 1, pair: 1 }, { k: 'kind', l: 'النوع', pair: 1, ph: 'تطبيق جوال، منصة…' }, { k: 'cat', l: 'القطاع', t: 'select', o: CAT }, { k: 'status', l: 'الحالة', t: 'select', o: STATUS }, { k: 'price', l: 'السعر', ph: 'فارغ = «حسب الطلب»' }, { k: 'desc', l: 'الوصف المختصر (يظهر في الكارد، وأكثر من 3 أسطر تظهر نقاط)', t: 'area', pair: 1, full: 1 },
@@ -676,15 +697,13 @@ const COLS = {
   services: { title: 'قائمة الخدمات', sub: 'الخدمات التي تظهر في الصفحة الرئيسية وصفحة الخدمات.', one: 'خدمة', remote: 'services',
     fields: [{ k: 'name', l: 'اسم الخدمة', req: 1, pair: 1 }, { k: 'price', l: 'السعر', ph: 'فارغ = «حسب الطلب»' }, { k: 'desc', l: 'الوصف', t: 'area', pair: 1, full: 1 }],
     cols: [['name', 'الخدمة', r => `<b>${esc(r.name)}</b><br><small style="color:var(--mute)" dir="ltr">${esc(r.name_en)}</small>`], ['price', 'السعر', r => esc(r.price || DB.settings.priceLabel)], ['desc', 'الوصف', r => `<div class="clip">${esc(r.desc)}</div>`]] },
-  departments: { title: 'قائمة الأقسام', sub: 'أقسام الشركة في الصفحة الرئيسية وصفحة «انضم إلينا».', one: 'قسم',
+  departments: { title: 'قائمة الأقسام', sub: 'أقسام الشركة في الصفحة الرئيسية.', one: 'قسم',
     fields: [{ k: 'ar', l: 'اسم القسم بالعربي', req: 1 }, { k: 'en', l: 'Department name', dir: 'ltr' }],
     cols: [['ar', 'القسم', r => `<b>${esc(r.ar)}</b>`], ['en', 'إنجليزي', r => `<span dir="ltr">${esc(r.en)}</span>`]] },
-  faq: { title: 'قائمة الأسئلة', sub: 'الأسئلة وإجاباتها في صفحة الأسئلة الشائعة وأسفل الصفحات الفرعية.', one: 'سؤال',
-    fields: [{ k: 'page', l: 'الصفحة', t: 'select', o: PAGEN }, { k: 'group', l: 'المجموعة (في صفحة الأسئلة فقط)', pair: 1 }, { k: 'q', l: 'السؤال', req: 1, pair: 1, full: 1 }, { k: 'a', l: 'الإجابة', t: 'area', req: 1, pair: 1, full: 1 }],
-    cols: [['page', 'الصفحة', r => esc(PAGEN[r.page] || r.page) + (r.group ? `<br><small style="color:var(--mute)">${esc(r.group)}</small>` : '')], ['q', 'السؤال', r => `<b>${esc(r.q)}</b>`], ['a', 'الإجابة', r => `<div class="clip">${esc(r.a)}</div>`]] },
-  applications: { title: 'طلبات التوظيف', sub: 'طلبات الانضمام إلى أقسام ساينترا.', one: 'طلب توظيف', remote: 'applications',
-    fields: [{ k: 'date', l: 'التاريخ', t: 'date', def: today }, { k: 'name', l: 'الاسم', req: 1 }, { k: 'phone', l: 'رقم الهاتف', dir: 'ltr' }, { k: 'dept', l: 'القسم', t: 'select', o: () => Object.fromEntries(DB.departments.map(d => [d.ar, d.ar])) }, { k: 'status', l: 'الحالة', t: 'select', o: AST, def: () => 'new' }, { k: 'notes', l: 'نبذة وملاحظات', t: 'area', full: 1 }],
-    cols: [['date', 'التاريخ', r => esc(r.date)], ['name', 'الاسم', r => `<b>${esc(r.name)}</b>${r.sample ? '<span class="tag">تجريبي</span>' : ''}<br><small style="color:var(--mute)" dir="ltr">${esc(r.phone)}</small>`], ['dept', 'القسم', r => esc(r.dept)], ['status', 'الحالة', r => chip(r.status, AST)]], filter: { k: 'status', o: AST }, sort: (a, b) => (b.date || '').localeCompare(a.date || '') }
+  faq: { title: 'قائمة الأسئلة', sub: 'أسئلة الخدمات والمؤسسات؛ تبقى الأسئلة السابقة غير المنشورة محفوظة.', one: 'سؤال', visible: publicFaq,
+    fields: [{ k: 'page', l: 'الصفحة', t: 'select', o: PAGEN }, { k: 'q', l: 'السؤال', req: 1, pair: 1, full: 1 }, { k: 'a', l: 'الإجابة', t: 'area', req: 1, pair: 1, full: 1 }],
+    cols: [['page', 'الصفحة', r => esc(PAGEN[faqPage(r)] || '')], ['q', 'السؤال', r => `<b>${esc(faqForEditor(r).q)}</b>`], ['a', 'الإجابة', r => `<div class="clip">${esc(faqForEditor(r).a)}</div>`]] },
+
 };
 const flt = {};
 function listView(k) {
@@ -693,9 +712,10 @@ function listView(k) {
   const f = flt[k] || (flt[k] = { q: '', s: '' });
   $('view').innerHTML = `<div class="tools"><input class="search" id="q" placeholder="ابحث في ${C.title}…" value="${esc(f.q)}">${C.filter ? `<select id="fs"><option value="">كل الحالات</option>${Object.entries(C.filter.o).map(([v, t]) => `<option value="${v}" ${f.s === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}</div><div id="tb"></div>`;
   const draw = () => {
-    let rs = DB[k].filter(r => (!f.q || JSON.stringify(r).includes(f.q)) && (!f.s || r[C.filter.k] === f.s)); if (C.sort) rs = rs.slice().sort(C.sort);
+    const available = DB[k].filter(r => !C.visible || C.visible(r));
+    let rs = available.filter(r => (!f.q || JSON.stringify(r).includes(f.q) || (k === 'faq' && JSON.stringify(faqForEditor(r)).includes(f.q))) && (!f.s || r[C.filter.k] === f.s)); if (C.sort) rs = rs.slice().sort(C.sort);
     $('tb').innerHTML = rs.length ? `<div class="wrapt"><table class="tbl"><thead><tr>${C.cols.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>${rs.map(r => `<tr>${C.cols.map(c => `<td>${c[2](r)}</td>`).join('')}<td class="act"><button class="btn sm" data-ed="${k}:${esc(r.id)}">تعديل</button> <button class="btn sm bad" data-del="${k}:${esc(r.id)}">حذف</button></td></tr>`).join('')}</tbody></table></div>`
-      : `<div class="card empty">${DB[k].length ? 'لا نتائج تطابق البحث.' : `لا يوجد ${C.one} بعد.`}</div>`;
+      : `<div class="card empty">${available.length ? 'لا نتائج تطابق البحث.' : `لا يوجد ${C.one} بعد.`}</div>`;
   };
   $('q').oninput = e => { f.q = e.target.value.trim(); draw(); };
   if ($('fs')) $('fs').onchange = e => { f.s = e.target.value; draw(); };
@@ -712,7 +732,7 @@ function inputHTML(fd, v, name, dir) {
 function edit(k, id) {
   const C = COLS[k], r = id ? DB[k].find(x => x.id === id) : null;
   $('dttl').textContent = (r ? 'تعديل ' : 'إضافة ') + C.one;
-  const rv = r && k === 'projects' ? { ...r, ...flatDetails(r.details) } : r;
+  const rv = r && k === 'projects' ? { ...r, ...flatDetails(r.details) } : r && k === 'faq' ? faqForEditor(r) : r;
   const val = (fd, key) => rv ? (fd.get && key === fd.k ? fd.get(rv) : rv[key] ?? '') : (fd.def && key === fd.k ? fd.def() : '');
   C.fields.forEach(fd => { if (fd.t === 'logo') fd.ini = r ? String(r.name || '').replace(/^ال/, '').charAt(0) : '؟'; });
   $('dfields').innerHTML = C.fields.map(fd => fd.t === 'sep' ? `<div class="full fsep">${esc(fd.l)}</div>` : fd.pair
@@ -786,7 +806,7 @@ function settingsPatch(values, shown, base, current) {
 function settings() {
   head('الإعدادات والتصدير', 'بيانات التواصل، والربط بالخادم، وتصدير ملف المحتوى للموقع.');
   const s = DB.settings, formBase = { ...s }, formShown = { ...s, mailFromName: s.mailFromName || s.company || 'ساينترا' };
-  const F = [['company', 'اسم الشركة'], ['whatsapp', 'رقم واتساب للتواصل'], ['phone', 'رقم الهاتف في التذييل'], ['email', 'البريد الإلكتروني في التذييل'], ['hours', 'أوقات العمل'], ['priceLabel', 'نص السعر عند عدم تحديده']];
+  const F = [['company', 'اسم الشركة'], ['whatsapp', 'رقم واتساب للتواصل'], ['phone', 'رقم الهاتف في التذييل'], ['email', 'البريد الإلكتروني في التذييل'], ['priceLabel', 'نص السعر عند عدم تحديده']];
   const SOC = [['siteUrl', 'رابط الموقع (لزر «عرض الموقع»)'], ['facebook', 'رابط فيسبوك'], ['linkedin', 'رابط لينكد إن'], ['instagram', 'رابط إنستغرام']];
   const sample = s.phone === '+963 900 000 000' || s.email === 'hello@saintra.example';
   $('view').innerHTML = `<div class="set">${memOnly ? '<div class="note warn">المتصفح هنا لا يسمح بالحفظ الدائم، فالتعديلات تبقى حتى تغلق الصفحة. صدّر البيانات لتحتفظ بها.</div>' : ''}
@@ -809,7 +829,7 @@ function settings() {
     <form class="form" id="pwF"><label>كلمة المرور الحالية<input name="current" type="password" dir="ltr" autocomplete="current-password" required></label><label>كلمة المرور الجديدة (10 أحرف على الأقل)<input name="next" type="password" dir="ltr" autocomplete="new-password" minlength="10" required></label><div class="full"><button class="btn" type="submit">تغيير كلمة المرور</button></div></form></div>` : ''}
   <div class="card"><h3>النسخ الاحتياطي</h3><p style="color:var(--mute);margin:0 0 12px">نسخة كاملة من بيانات اللوحة بملف واحد، لتنقلها إلى جهاز آخر.</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="exp">تصدير نسخة احتياطية</button><button class="btn" id="imp">استيراد نسخة احتياطية</button><button class="btn" id="expJs">تصدير ملف المحتوى</button></div></div>
-  <div class="card"><h3>بيانات تجريبية</h3><p style="color:var(--mute);margin:0 0 12px">محادثات وطلبات توظيف تجريبية لتجرّب اللوحة، وكل عنصر منها يحمل علامة «تجريبي».${online() ? ' تُضاف محليًا ولا تُرسل إلى الخادم.' : ''}</p>
+  <div class="card"><h3>بيانات تجريبية</h3><p style="color:var(--mute);margin:0 0 12px">محادثات تجريبية لتجرّب اللوحة، وكل منها يحمل علامة «تجريبي».${online() ? ' تُضاف محليًا ولا تُرسل إلى الخادم.' : ''}</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="addS">إضافة بيانات تجريبية</button><button class="btn" id="delS">حذف البيانات التجريبية</button><button class="btn bad" id="reset">إعادة كل النصوص للأصل</button></div></div></div>`;
   if ($('mailF')) $('mailF').onsubmit = async e => { e.preventDefault(); e.target.dataset.keep = '1'; const fd = new FormData(e.target), m = String(fd.get('mailFrom') || '').trim();
     if (m && !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(m)) return toast('بريد المرسل غير صالح');
@@ -828,10 +848,8 @@ function settings() {
   if ($('out')) $('out').onclick = () => { logout(); settings(); };
   $('setF').onsubmit = async e => { e.preventDefault(); e.target.dataset.keep = '1'; if (!ready()) return reportNotReady(); const fd = new FormData(e.target), previous = DB.settings, values = {}; for (const [k, v] of fd.entries()) values[k] = v.toString().trim(); const patch = settingsPatch(values, formShown, formBase, previous); if (patch.conflicts.length && !confirm(tr('تغيّرت الإعدادات على الخادم. هل تريد استبدال القيم التي عدّلتها؟'))) return; DB.settings = { ...previous, ...patch.changes }; if (!(await pushContent())) { DB.settings = previous; return; } save(false); setSite(); toast('تم الحفظ بنجاح'); settings(); };
   lockForm($('setF')); lockForm($('mailF'));
-  $('addS').onclick = () => { const d = n => { const x = new Date(); x.setDate(x.getDate() - n); return x.toISOString().slice(0, 10); };
-    [[0, 'new'], [3, 'progress'], [8, 'rej']].forEach(([n, st], i) => DB.applications.push({ id: uid(), sample: 1, date: d(n), name: 'متقدّم تجريبي ' + (i + 1), phone: '', dept: (DB.departments[i] || {}).ar || '', status: st, notes: 'بيانات تجريبية' }));
-    addSampleThreads(); save(false); toast('أُضيفت بيانات تجريبية'); settings(); };
-  $('delS').onclick = () => { DB.applications = DB.applications.filter(x => !x.sample); DB.threads = (DB.threads || []).filter(x => !x.sample); save(false); toast('حُذفت البيانات التجريبية'); settings(); };
+  $('addS').onclick = () => { addSampleThreads(); save(false); toast('أُضيفت بيانات تجريبية'); settings(); };
+  $('delS').onclick = () => { DB.threads = (DB.threads || []).filter(x => !x.sample); save(false); toast('حُذفت البيانات التجريبية'); settings(); };
   $('reset').onclick = async () => { if (confirm('ستعود كل نصوص الصفحات والأرقام إلى نصوص الموقع الأصلية. متأكد؟')) { if (!ready()) return reportNotReady(); const texts = DB.texts, nums = DB.nums; DB.texts = {}; DB.nums = {}; if (!(await pushContent())) { DB.texts = texts; DB.nums = nums; return; } DB.pageTextDrafts = {}; DB.pageTextBases = {}; DB.pageTextConflicts = {}; for (const key of Object.keys(DB.pageValueDrafts || {})) if (key.startsWith('n:')) { delete DB.pageValueDrafts[key]; delete DB.pageValueConflicts[key]; } save(false); toast('عادت النصوص للأصل'); settings(); } };
 }
 $('fileIn').onchange = async e => {
@@ -840,11 +858,11 @@ $('fileIn').onchange = async e => {
     const d = JSON.parse(await f.text());
     if (!d || d.version !== 2 || (!Array.isArray(d.projects) && !Array.isArray(d.products))) throw new Error(tr('الملف غير صالح'));
     if (!ready() || !isSuper()) throw new Error(isEn() ? 'Sign in as super admin and sync before restoring.' : 'سجّل الدخول كسوبر أدمن وزامن البيانات قبل الاستعادة.');
-    const warning = isEn() ? 'Replace the server’s projects, services, applications and page content with this backup? Records missing from the backup will be removed. Users, messages, files and local drafts are not restored. A verified server database backup is required.' : 'استبدال مشاريع الخادم وخدماته وطلبات التوظيف ومحتوى الصفحات بهذه النسخة؟ ستُحذف السجلات غير الموجودة في النسخة. لا تُستعاد حسابات المستخدمين والرسائل والملفات والمسودات المحلية. يلزم إنشاء نسخة احتياطية متحقَّق منها على الخادم.';
-    const legacyNote = Array.isArray(d.orders) && d.orders.length ? (isEn() ? '\nLegacy order records in this backup are ignored.' : '\nلن تُستعاد بيانات الطلبات القديمة الموجودة في هذه النسخة.') : '';
+    const warning = isEn() ? 'Replace the server’s projects, services and page content with this backup? Records missing from the backup will be removed. Users, messages, files and local drafts are not restored. A verified server database backup is required.' : 'استبدال مشاريع الخادم وخدماته ومحتوى الصفحات بهذه النسخة؟ ستُحذف السجلات غير الموجودة في النسخة. لا تُستعاد حسابات المستخدمين والرسائل والملفات والمسودات المحلية. يلزم إنشاء نسخة احتياطية متحقَّق منها على الخادم.';
+    const legacyNote = (Array.isArray(d.orders) && d.orders.length ? (isEn() ? '\nLegacy order records in this backup are ignored.' : '\nلن تُستعاد بيانات الطلبات القديمة الموجودة في هذه النسخة.') : '') + (Array.isArray(d.applications) && d.applications.length ? (isEn() ? '\nLegacy applications in this backup are ignored.' : '\nلن تُستعاد طلبات التوظيف القديمة الموجودة في هذه النسخة.') : '');
     if (!confirm(warning + legacyNote)) return;
     const expected = { content: contentRevision };
-    for (const k of ['projects', 'services', 'applications']) expected[k] = DB[k].filter(x => !x.sample).map(x => [String(x.id), x.updated_at]).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const k of ['projects', 'services']) expected[k] = DB[k].filter(x => !x.sample).map(x => [String(x.id), x.updated_at]).sort((a, b) => a[0].localeCompare(b[0]));
     await api('POST', '/api/admin/restore', { confirm: 'REPLACE_SUPPORTED_RECORDS', expected, backup: d });
     try { await pull(); toast(isEn() ? 'Restore confirmed by the server.' : 'أكد الخادم استعادة النسخة.'); go('overview'); }
     catch (err) { setConn('err'); toast((isEn() ? 'Restore succeeded, but refresh failed: ' : 'نجحت الاستعادة وتعذّرت إعادة المزامنة: ') + err.message); }
@@ -855,7 +873,7 @@ $('fileIn').onchange = async e => {
 /* ===== الصلاحيات: السوبر أدمن يرى كل شيء، والمشرف يرى ما أعطاه إياه ===== */
 const can = p => !online() || !API.user || API.user.role === 'super' || (p === 'super' ? false : (API.user.perms || []).includes(p) || (p === 'projects' && (API.user.perms || []).includes('products')));
 const isSuper = () => online() && API.user && API.user.role === 'super';
-const VIEW_PERM = v => v === 'messages' ? 'messages' : v === 'applications' ? 'applications' : v === 'projects' || v === 'roadmap' ? 'projects' : v === 'users' ? 'super' : v.startsWith('page:') || ['services', 'departments', 'faq'].includes(v) ? 'content' : '';
+const VIEW_PERM = v => v === 'messages' ? 'messages' : v === 'projects' || v === 'roadmap' ? 'projects' : v === 'users' ? 'super' : v.startsWith('page:') || ['services', 'departments', 'faq'].includes(v) ? 'content' : '';
 
 /* ===== الرسائل: كل عميل محادثة، وأول رسالة فيها بيانات النموذج ===== */
 const MSG = { filter: 'all', q: '', cur: null, threads: [], counts: { all: 0, unread: 0, starred: 0 }, mail: { ready: false, from: '' }, msgs: [], reply: null, file: null, timer: null, busy: false };
@@ -1126,7 +1144,7 @@ function addSampleThreads() {
 }
 
 /* ===== المشرفون والصلاحيات (السوبر أدمن فقط، ويحتاج الخادم) ===== */
-const PERMS_L = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', applications: 'طلبات التوظيف', settings: 'الإعدادات' };
+const PERMS_L = { messages: 'قراءة الرسائل', reply: 'الرد على الرسائل', content: 'نصوص الصفحات والقوائم', projects: 'المشاريع وشعاراتها', settings: 'الإعدادات' };
 let USERS = [];
 async function users() {
   head('المشرفون والصلاحيات', 'السوبر أدمن ينشئ حسابات المشرفين ويحدد ما يراه كل واحد منهم.', isSuper() ? `<button class="btn pri" id="uAdd">${plus}إضافة مشرف</button>` : '');
@@ -1298,6 +1316,7 @@ Object.assign(UI_EN, {
   "أدخل رابطًا رسميًا يبدأ بـ https://": "Enter an official URL starting with https://",
   "تظهر هذه البيانات في صفحة الشركة وعن ساينترا والتذييل. اترك العنوان والهاتف والبريد فارغة لإخفائها. تحتاج إلى صلاحية الإعدادات لتعديل الصورة والروابط وبيانات التواصل.": "Details appear on the registration and About pages and in the footer. Leave the address, phone or email blank to hide it. Updating the image, URLs and contact details requires settings permission."
 });
+UI_EN['محادثات تجريبية لتجرّب اللوحة، وكل منها يحمل علامة «تجريبي».'] = 'Sample conversations for trying the dashboard, each marked Sample.';
 UI_EN['تواصل معنا'] = 'Contact Us';
 UI_EN['دعوة التواصل'] = 'Contact call to action';
 UI_EN['الإرسال غير مؤكد'] = 'Delivery uncertain';

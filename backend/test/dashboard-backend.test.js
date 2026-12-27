@@ -48,10 +48,10 @@ test('a fresh dashboard signs in to the discovered backend and syncs a safe draf
     const origin = 'http://127.0.0.1:' + server.address().port, local = new Map(), session = new Map(), messages = [];
     const storage = map => ({ getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) });
     const key = 'hero-auth-integration', draft = { ar: 'عنوان الاختبار', en: 'Integration title' };
-    let failContent = false;
-    const request = (...args) => { if (failContent && String(args[0]).endsWith('/api/admin/content')) { failContent = false; throw new Error('simulated network failure'); } return fetch(...args); };
+    let failContent = false; const calls = [];
+    const request = (...args) => { calls.push(String(args[0])); if (failContent && String(args[0]).endsWith('/api/admin/content')) { failContent = false; throw new Error('simulated network failure'); } return fetch(...args); };
     const c = { FUNCTIONAL_MESSAGE_KEYS, location: { protocol: 'http:', origin }, APIKEY: 'api', TOKKEY: 'token', KEY: 'dashboard', URL, fetch: request, JSON, Promise,
-      DB: { texts: {}, nums: {}, settings: {}, departments: [], faq: [], projects: [], services: [], applications: [], applicationDrafts: [], pageTextDrafts: { [key]: draft }, pageTextBases: {}, pageTextConflicts: {}, pageValueDrafts: {} },
+      DB: { texts: {}, nums: {}, settings: {}, departments: [], faq: [], projects: [], services: [], applications: [{ id: 'legacy-record' }], applicationDrafts: [{ id: 'legacy-draft' }], pageTextDrafts: { [key]: draft }, pageTextBases: {}, pageTextConflicts: {}, pageValueDrafts: {} },
       uid: () => 'draft-id', localStorage: storage(local), sessionStorage: storage(session), fresh: () => ({ settings: {} }),
       toast: s => messages.push(s), $: () => null, tr: s => s, can: () => true, save() {}, memOnly: false, MSG: {}, clearInterval() {}, setTimeout, showSignIn() {}, renderNav() {}, cur: 'page:home' };
     c.hasTextDraft = key => Object.prototype.hasOwnProperty.call(c.DB.pageTextDrafts, key);
@@ -61,6 +61,8 @@ test('a fresh dashboard signs in to the discovered backend and syncs a safe draf
     assert.equal(db.get("SELECT value FROM content WHERE key='site'"), undefined);
     await c.signIn(origin, 'integration-admin', 'integration-password');
     assert.equal(c.status().ready, true); assert.ok(c.status().token);
+    assert.ok(!calls.some(url => url.includes('/api/admin/applications')));
+    assert.equal(c.DB.applications[0].id, 'legacy-record'); assert.equal(c.DB.applicationDrafts[0].id, 'legacy-draft');
     assert.equal(JSON.parse(db.get("SELECT value FROM content WHERE key='site'").value).texts[key].ar, draft.ar);
     assert.equal((await (await fetch(origin + '/api/content')).json()).ar[key], draft.ar);
     assert.equal(c.DB.pageTextDrafts[key], undefined);

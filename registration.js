@@ -18,6 +18,8 @@
   if (/^\+?\d{7,15}$/.test(tel) && !/^\+?963900000000$/.test(tel)) links.push('<a dir="ltr" href="tel:'+tel+'">'+safe(phone)+'</a>');
   if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email) && !/\.example$/i.test(email)) links.push('<a dir="ltr" href="mailto:'+safe(email)+'">'+safe(email)+'</a>');
   if (/^\d{7,15}$/.test(wa)) links.push('<a href="https://wa.me/'+wa+'" target="_blank" rel="noopener noreferrer">'+label('whatsapp')+' <bdi dir="ltr">+'+wa+'</bdi></a>');
+  const footerLinks = links.slice();
+  if (/^\d{7,15}$/.test(wa)) footerLinks[footerLinks.length - 1] = '<a class="footer-wa" href="https://wa.me/'+wa+'" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.04 2a9.9 9.9 0 0 0-8.58 14.85L2 22l5.3-1.39A9.9 9.9 0 1 0 12.04 2Zm0 17.98a8.03 8.03 0 0 1-4.1-1.12l-.29-.17-3.15.83.84-3.06-.19-.31a8.06 8.06 0 1 1 6.89 3.83Zm4.43-6.02c-.24-.12-1.43-.71-1.65-.79-.22-.08-.39-.12-.55.12-.16.24-.63.79-.77.95-.14.16-.28.18-.52.06a6.6 6.6 0 0 1-1.94-1.2 7.3 7.3 0 0 1-1.34-1.66c-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.55-1.33-.76-1.82-.2-.47-.4-.4-.55-.41h-.47c-.16 0-.42.06-.63.3-.22.24-.83.81-.83 1.98s.85 2.3.97 2.46c.12.16 1.67 2.55 4.05 3.58.57.25 1.02.39 1.37.5.58.18 1.11.15 1.53.09.47-.07 1.43-.58 1.63-1.13.2-.56.2-1.03.14-1.13-.06-.1-.22-.16-.46-.28Z"/></svg><span class="footer-wa-label">'+label('whatsapp')+'</span><bdi dir="ltr">+'+wa+'</bdi></a>';
   const chamber = official(settings.chamberUrl || chamberUrl), verify = official(settings.verificationUrl);
   const external = (url,id) => url ? '<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label(id)+' ↗</a>' : '';
   const icons = [
@@ -29,7 +31,7 @@
   document.getElementById('trustStrip').innerHTML = ['registered','member','solutions','partners'].map((id,i)=>
     '<a href="'+['/legal','/legal','/services','/contact'][i]+'"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[i]+'</svg>'+label(id)+'</a>').join('');
   document.getElementById('firmFooter').innerHTML = '<p>'+label('footer')+'</p><p>'+label('city')+'</p><p>'+label('numberLabel')+' <bdi>'+label('number')+'</bdi></p><a href="/legal">'+label('page')+'</a>';
-  document.getElementById('contactLinks').innerHTML = links.join('');
+  document.getElementById('contactLinks').innerHTML = footerLinks.join('');
   function render(full) {
     const heading = full ? 'h1' : 'h2';
     const rows = ['name','number','chamber','city','brand'].map(id =>

@@ -192,8 +192,7 @@ test('المشرفون والصلاحيات', async () => {
   const id = (await call('GET', '/api/admin/threads', { token: ali.token })).data.items[0].id;
   assert.equal((await call('POST', `/api/admin/threads/${id}/messages`, { token: ali.token, form: fd({ body: 'رد' }) })).status, 403);
   assert.equal((await call('GET', '/api/admin/threads/' + id + '/operations/op-replay-1', { token: ali.token })).status, 403);
-  assert.equal((await call('GET', '/api/admin/applications', { token: ali.token })).status, 403);
-  assert.equal((await call('GET', '/api/admin/applications', { token: ali.token })).status, 403);
+  assert.equal((await call('GET', '/api/admin/applications', { token: ali.token })).status, 404);
   assert.equal((await call('POST', '/api/admin/restore', { token: ali.token, json: {} })).status, 403);
   assert.equal((await call('GET', '/api/admin/users', { token: ali.token })).status, 403);
   await call('PATCH', '/api/admin/users/' + c.data.item.id, { token: superTok, json: { perms: ['messages', 'reply'] } });
@@ -221,5 +220,5 @@ test('صلاحية المنتجات القديمة تمنح وصول المشا�
   const p = (await call('GET', '/api/admin/projects', { token: auth.token })).data.items[0];
   assert.equal((await call('PUT', '/api/admin/projects/' + p.id, { token: auth.token, json: p })).status, 200);
   assert.equal((await call('PUT', '/api/admin/products/' + p.id, { token: auth.token, json: p })).status, 200);
-  assert.equal((await call('GET', '/api/admin/applications', { token: auth.token })).status, 403);
+  assert.equal((await call('GET', '/api/admin/applications', { token: auth.token })).status, 404);
 });

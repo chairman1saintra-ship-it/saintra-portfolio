@@ -40,6 +40,8 @@ test('registration routes, certificate upload, bilingual publication and reset',
     assert.equal(response.status,200,path);
     await response.arrayBuffer();
   }
+  const asset = await fetch(base + '/registration.js?v=2');
+  assert.equal(asset.status, 200); assert.match(await asset.text(), /class="footer-wa"/);
   const old = await get('/api/content');
   assert.equal(old.settings.email,'');assert.equal(old.settings.phone,'');
   const login = await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password})});

@@ -18,7 +18,7 @@ function routes(initial) {
   for (const k of ['pathname', 'search', 'protocol', 'href']) Object.defineProperty(location, k, { get: () => url[k] });
   const seen = [], denied = new Set();
   const context = {
-    SEED: seed, location, MSG: {}, clearInterval() {}, document: { body: { classList: { toggle() {} } } },
+    SEED: seed, PAGE_TABS: seed.tabs.filter(t => !['tech', 'careers', 'faq'].includes(t.id)), location, MSG: {}, clearInterval() {}, document: { body: { classList: { toggle() {} } } },
     history: {
       pushState(_s, _t, p) { url = new URL(p, url); entries.splice(++index); entries.push(url.href); },
       replaceState(_s, _t, p) { url = new URL(p, url); entries[index] = url.href; }
@@ -34,12 +34,13 @@ function routes(initial) {
 
 test('all dashboard tabs have distinct clean paths', () => {
   const h = routes('http://localhost:8787/dashboard/');
-  const views = ['overview', 'messages', 'projects', 'roadmap', 'services', 'departments', 'faq', 'applications', 'users', 'settings', ...seed.tabs.map(t => 'page:' + t.id)];
+  const views = ['overview', 'messages', 'projects', 'roadmap', 'services', 'departments', 'faq', 'users', 'settings', ...seed.tabs.filter(t => !['tech', 'careers', 'faq'].includes(t.id)).map(t => 'page:' + t.id)];
   const paths = views.map(v => h.context.path(v)); assert.equal(new Set(paths).size, views.length);
   for (let i = 0; i < views.length; i++) assert.equal(h.context.view(paths[i]), views[i], paths[i]);
   assert.equal(h.context.path('projects'), '/dashboard/projects');
   assert.equal(h.context.path('page:products'), '/dashboard/pages/projects');
   assert.equal(h.context.view('/dashboard/'), 'overview'); assert.equal(h.context.view('/dashboard/index.html'), 'overview');
+  for (const path of ['/dashboard/applications', '/dashboard/pages/careers', '/dashboard/pages/tech', '/dashboard/pages/faq']) assert.equal(h.context.view(path), 'overview');
 });
 
 test('direct tab, refresh, history, and denied permissions select the right view', () => {
@@ -57,7 +58,7 @@ test('permission aliases protect project management and page-content tabs', () =
   const c = { API: { user: { role: 'admin', perms: ['products'] } }, online: () => true };
   vm.createContext(c); vm.runInContext(canCode + '\n' + viewCode + '\nthis.can = can; this.viewPerm = VIEW_PERM;', c);
   assert.equal(c.can(c.viewPerm('projects')), true); assert.equal(c.can(c.viewPerm('page:products')), false);
-  assert.equal(c.can(c.viewPerm('page:home')), false); assert.equal(c.can(c.viewPerm('applications')), false);
+  assert.equal(c.can(c.viewPerm('page:home')), false);
   c.API.user.perms = ['content']; assert.equal(c.can(c.viewPerm('page:home')), true); assert.equal(c.can(c.viewPerm('projects')), false);
 });
 
