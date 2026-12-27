@@ -38,7 +38,7 @@ function harness(initial) {
     window: { scrollTo(options) { scrolls.push(options); } }, document: doc, location, history, URL, home, page, contactPage,
     byId: Object.fromEntries(pageIds.map(id => [id, { nav: id }])),
     R: Object.fromEntries(pageIds.map(id => [id, () => id])),
-    PROJECTS_BG: 'atoms', raf: 0, reduce: true, cancelAnimationFrame() {}, animate() {},
+    PROJECTS_BG: 'atoms', raf: 0, reduce: true, cancelAnimationFrame() {}, animate() {}, drawTabs() {}, drawProjects() {},
     $: id => elements[id], requestAnimationFrame: fn => fn(), setDrawerOpen() {}, initFinalCanvas() {},
     addEventListener: (name, fn) => { events[name] = fn; }, projectSlugs: []
   };

@@ -65,6 +65,7 @@ export function createApp({ db, config }) {
   const projects = () => db.all('SELECT * FROM projects ORDER BY sort, created_at').map(rowProject);
   const publicProjects = () => db.all('SELECT * FROM projects ORDER BY sort, created_at').map(r => ({ ...rowProject(r), created_at: r.created_at }));
   const services = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(rowService);
+  const publicServices = () => db.all('SELECT * FROM services ORDER BY sort, created_at').map(r => ({ ...rowService(r), created_at: r.created_at }));
   db.raw.function('saintra_search_normalize', { deterministic: true }, searchNormalize);
 
   function ip(req) {
@@ -132,8 +133,8 @@ export function createApp({ db, config }) {
   });
   for (const path of ['/api/projects', '/api/products']) on('GET', path, () => ({ items: projects().map(({ sort, updated_at, ...p }) => p) }));
   on('GET', '/api/services', () => ({ items: services().map(({ sort, updated_at, ...s }) => s) }));
-  on('GET', '/api/content', req => buildContent(getDoc(), publicProjects(), services(), { apiUrl: apiUrlFor(req) }));
-  on('GET', '/content.js', (req, res) => { send(res, 200, '/* محتوى موقع ساينترا من الخادم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(getDoc(), publicProjects(), services(), { apiUrl: apiUrlFor(req) })) + ';\n', { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); });
+  on('GET', '/api/content', req => buildContent(getDoc(), publicProjects(), publicServices(), { apiUrl: apiUrlFor(req) }));
+  on('GET', '/content.js', (req, res) => { send(res, 200, '/* محتوى موقع ساينترا من الخادم */\nwindow.SAINTRA_CONTENT = ' + JSON.stringify(buildContent(getDoc(), publicProjects(), publicServices(), { apiUrl: apiUrlFor(req) })) + ';\n', { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); });
 
   on('POST', '/api/auth/login', async req => {
     const lim = loginLimit(ip(req)); if (!lim.ok) throw new HttpError(429, 'محاولات كثيرة. حاول بعد ربع ساعة.', { 'Retry-After': String(lim.retryAfter) });

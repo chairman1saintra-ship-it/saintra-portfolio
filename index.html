@@ -152,6 +152,13 @@ section.blk{padding-block:clamp(64px,9vw,120px)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
 @media(max-width:960px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.grid3{grid-template-columns:minmax(0,1fr)}}
+.project-slider{overflow:hidden;margin-top:34px;--project-width:calc((100% - 28px)/3)}
+.project-track{display:flex;gap:14px;transform:translateX(var(--slider-offset,0px));transition:transform .5s cubic-bezier(.22,.68,0,1)}
+[dir=ltr] .project-track{transform:translateX(calc(0px - var(--slider-offset,0px)))}
+.project-track.is-centered{justify-content:center}
+.project-slider .prod{flex:0 0 var(--project-width);min-width:0}
+@media(max-width:960px){.project-slider{--project-width:calc((100% - 14px)/2)}}
+@media(max-width:620px){.project-slider{--project-width:100%}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;transition:border-color .25s,background .25s,transform .25s}
 .card:hover{border-color:rgba(var(--b3),.32);background:var(--panel2);transform:translateY(-2px)}
 .prod{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:14px;align-items:start}
@@ -708,9 +715,8 @@ dialog.lbx::backdrop{background:rgba(2,6,16,.82)}
       <div><h2>منتج لكل قطاع</h2><p>أحد عشر منتجًا تغطي المطاعم والتجارة والعقارات والنقل والرياضة والأمن الرقمي، ولكل منتج فريق ومراحل تطوير واضحة.</p></div>
       <a class="more" href="/contact">اطلب عرضًا تجريبيًا</a>
     </div>
-    <div class="tabs" role="tablist" id="tabs" aria-label="تصنيفات المنتجات"></div>
-    <div class="grid3" id="prods" role="tabpanel"></div>
-    <nav class="pager" id="pager" aria-label="صفحات المنتجات"></nav>
+    <div class="project-slider" id="prods"></div>
+    <nav class="pager" id="homeProjectPager" aria-label="التنقل بين المشاريع" hidden></nav>
   </div>
 </section>
 
@@ -954,8 +960,8 @@ const WA = () => String((CONTENT && CONTENT.settings && CONTENT.settings.whatsap
 if (CONTENT) {
   const STL = { live: 'متاح الآن', prep: 'قيد التجهيز', dev: 'قيد التطوير', soon: 'قريبًا', later: 'لاحقًا' };
   const projects = Array.isArray(CONTENT.projects) ? CONTENT.projects : CONTENT.products;
-  if (Array.isArray(projects)) { P.length = 0; projects.forEach(p => P.push([p.name, p.kind || '', p.desc || '', p.status || 'dev', STL[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || ''])); }
-  if (Array.isArray(CONTENT.services)) { const old = SERVICE_DEFAULTS; SVC.length = 0; CONTENT.services.forEach((x, i) => { const o = old.find(y => y[0] === x.orig) || old[i % old.length]; SVC.push([x.name, x.desc || '', o[2], x.id || '']); }); }
+  if (Array.isArray(projects)) { P.length = 0; projects.forEach(p => P.push([p.name, p.kind || '', p.desc || '', p.status || 'dev', STL[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || '', p.created_at || '', p.id || ''])); }
+  if (Array.isArray(CONTENT.services)) { const old = SERVICE_DEFAULTS; SVC.length = 0; CONTENT.services.forEach((x, i) => { const o = old.find(y => y[0] === x.orig) || old[i % old.length]; SVC.push([x.name, x.desc || '', o[2], x.id || '', x.created_at || '']); }); }
   if (Array.isArray(CONTENT.departments)) { DEPTS.length = 0; CONTENT.departments.forEach(d => DEPTS.push(d)); }
   const PGD = window.__PGDATA;
   if (PGD && Array.isArray(CONTENT.pages)) CONTENT.pages.forEach(cp => { const pg = PGD.pages.find(x => x.id === cp.id); if (pg) ['nav', 'eyebrow', 'title', 'lead'].forEach(k => { if (cp[k]) pg[k] = cp[k]; }); });
@@ -1045,39 +1051,83 @@ $('drawer').addEventListener('click', e => { if (e.target.closest('a')) setDrawe
 
 /* التقنيات */
 
-/* المنتجات */
-let cat = 'all', page = 1;
-const PMQ = matchMedia('(max-width: 620px)'), perPage = () => PMQ.matches ? 3 : 6;
+/* Projects: the public catalogue supplies creation dates and detail slugs. */
+let cat = 'all', projectPageNum = 1, homeProjectStart = 0;
+const PMQ = matchMedia('(max-width: 620px)'), TMQ = matchMedia('(max-width: 960px)');
+const projectColumns = () => PMQ.matches ? 1 : TMQ.matches ? 2 : 3;
+const projectEscape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const logoOk = u => /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u || '') || /^https:\/\/[^\s"'<>]+$/.test(u || '');
-const icoHTML = p => logoOk(p[6]) ? `<div class="ico logo" data-logo="1"><img src="${p[6].replace(/"/g, '&quot;')}" alt="" loading="lazy" decoding="async"></div>` : `<div class="ico">${ini(p[0])}</div>`;
+const icoHTML = p => logoOk(p[6]) ? `<div class="ico logo" data-logo="1"><img src="${projectEscape(p[6])}" alt="" loading="lazy" decoding="async"></div>` : `<div class="ico">${projectEscape(ini(p[0]))}</div>`;
+const projectCard = p => `<article class="card prod" data-slug="${projectEscape(p[8])}">${icoHTML(p)}<div><h3>${projectEscape(p[0])}</h3><span class="k">${projectEscape(p[1])}</span></div><span class="st ${projectEscape(p[3])}">${projectEscape(p[4])}</span><p class="clamp3">${projectEscape(p[2])}</p><div class="pacts"><a class="pdl" href="/projects/${encodeURIComponent(p[8])}">عرض التفاصيل<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a></div></article>`;
+function newestProjects(projects) {
+  return projects.map((item, index) => ({ item, index, date: Date.parse(item[9]) }))
+    .sort((a, b) => (Number.isFinite(b.date) ? b.date : -Infinity) - (Number.isFinite(a.date) ? a.date : -Infinity) || String(a.item[10] || '').localeCompare(String(b.item[10] || '')) || a.index - b.index)
+    .slice(0, 6).map(x => x.item);
+}
+const projectArrows = (en, prev, next, pages = false) => {
+  const left = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>', right = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  return `<button type="button" data-project-step="-1" ${prev ? '' : 'disabled'} aria-label="${en ? (pages ? 'Previous page' : 'Previous projects') : (pages ? 'الصفحة السابقة' : 'المشاريع السابقة')}">${en ? left : right}</button>` +
+    `<button type="button" data-project-step="1" ${next ? '' : 'disabled'} aria-label="${en ? (pages ? 'Next page' : 'Next projects') : (pages ? 'الصفحة التالية' : 'المشاريع التالية')}">${en ? right : left}</button>`;
+};
+function projectCounter(current, total, en) {
+  return `<span class="pgn" dir="ltr" aria-live="polite" aria-label="${en ? 'Page ' + current + ' of ' + total : 'الصفحة ' + current + ' من ' + total}"><span class="pgc">${current}</span> / ${total}</span>`;
+}
+function updateHomeProjectPosition() {
+  const track = $('prods').firstElementChild, visible = projectColumns(), max = Math.max(0, track.children.length - visible);
+  homeProjectStart = Math.min(homeProjectStart, max);
+  track.style.setProperty('--slider-offset', `calc(${homeProjectStart * 100 / visible}% + ${homeProjectStart * 14 / visible}px)`);
+  Array.from(track.children).forEach((card, i) => { const hidden = i < homeProjectStart || i >= homeProjectStart + visible; card.inert = hidden; card.setAttribute('aria-hidden', String(hidden)); });
+  const nav = $('homeProjectPager'), en = window.__isEN && window.__isEN(); nav.hidden = track.children.length <= visible;
+  nav.setAttribute('aria-label', en ? 'Project slider navigation' : 'التنقل بين المشاريع');
+  const arrows = projectArrows(en, homeProjectStart > 0, homeProjectStart < max).split('</button>');
+  nav.innerHTML = nav.hidden ? '' : arrows[0] + '</button>' + projectCounter(homeProjectStart + 1, max + 1, en) + arrows[1] + '</button>';
+}
+function drawHomeProjects() {
+  const list = newestProjects(P), visible = projectColumns();
+  $('prods').innerHTML = `<div class="project-track${list.length <= visible ? ' is-centered' : ''}">${list.map(projectCard).join('')}</div>`;
+  updateHomeProjectPosition();
+}
 function drawTabs() {
-  $('tabs').innerHTML = CATS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${k === cat}" data-k="${k}">${l}<b>${k === 'all' ? P.length : P.filter(p => p[5] === k).length}</b></button>`).join('');
+  const tabs = $('tabs'); if (!tabs) return;
+  tabs.innerHTML = CATS.map(([k, l]) => `<button type="button" role="tab" id="cat-${k}" aria-selected="${k === cat}" data-k="${k}">${projectEscape(l)}<b>${k === 'all' ? P.length : P.filter(p => p[5] === k).length}</b></button>`).join('');
 }
 function drawPager(total) {
-  const n = Math.ceil(total / perPage()), pg = $('pager'); if (!pg) return;
-  if (n <= 1) { pg.innerHTML = ''; pg.hidden = true; return; }
-  pg.hidden = false;
+  const pg = $('pager'); if (!pg) return;
+  const n = Math.ceil(total / (projectColumns() * (projectColumns() === 1 ? 1 : 2)));
+  pg.hidden = n <= 1; if (pg.hidden) { pg.innerHTML = ''; return; }
   const en = window.__isEN && window.__isEN();
-  const dg = v => en ? String(v) : String(v).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
-  const L = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>', R = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-  pg.innerHTML = `<button type="button" data-pg="${page - 1}" ${page === 1 ? 'disabled' : ''} aria-label="${en ? 'Previous page' : 'الصفحة السابقة'}">${en ? L : R}</button>` +
-    `<span class="pgn" dir="ltr" aria-live="polite" aria-label="${en ? 'Page ' + page + ' of ' + n : 'الصفحة ' + dg(page) + ' من ' + dg(n)}"><span class="pgc">${dg(page)}</span> / ${dg(n)}</span>` +
-    `<button type="button" data-pg="${page + 1}" ${page === n ? 'disabled' : ''} aria-label="${en ? 'Next page' : 'الصفحة التالية'}">${en ? R : L}</button>`;
+  const arrows = projectArrows(en, projectPageNum > 1, projectPageNum < n, true).split('</button>');
+  pg.innerHTML = arrows[0] + '</button>' + projectCounter(projectPageNum, n, en) + arrows[1] + '</button>';
 }
 function drawProjects() {
-  const list = P.filter(p => cat === 'all' || p[5] === cat), pp = perPage(), n = Math.max(1, Math.ceil(list.length / pp));
-  if (page > n) page = n;
+  drawHomeProjects();
+  const grid = $('projectGrid'); if (!grid) return;
+  const list = P.filter(p => cat === 'all' || p[5] === cat), columns = projectColumns(), perPage = columns === 1 ? 1 : columns * 2;
+  projectPageNum = Math.min(projectPageNum, Math.max(1, Math.ceil(list.length / perPage)));
+  grid.innerHTML = list.slice((projectPageNum - 1) * perPage, projectPageNum * perPage).map(projectCard).join('');
   drawPager(list.length);
-  $('prods').innerHTML = list.slice((page - 1) * pp, page * pp).map(p => `<article class="card prod" data-slug="${p[8]}">${icoHTML(p)}<div><h3>${p[0]}</h3><span class="k">${p[1]}</span></div><span class="st ${p[3]}">${p[4]}</span><p class="clamp3">${p[2]}</p><div class="pacts"><a class="pdl" href="/projects/${encodeURIComponent(p[8])}">عرض التفاصيل<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a></div></article>`).join('');
 }
-$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cat = b.dataset.k; page = 1; drawTabs(); drawProjects(); });
-$('pager').addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; page = +b.dataset.pg; drawProjects(); const t = $('tabs'); if (t.getBoundingClientRect().top < 0) t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); });
-PMQ.addEventListener('change', () => { page = 1; drawProjects(); });
-drawTabs(); drawProjects();
+$('homeProjectPager').addEventListener('click', e => { const b = e.target.closest('[data-project-step]'); if (!b || b.disabled) return; const step = +b.dataset.projectStep; homeProjectStart += step; updateHomeProjectPosition(); const nav = $('homeProjectPager'), replacement = nav.querySelector(`[data-project-step="${step}"]:not(:disabled)`) || nav.querySelector('[data-project-step]:not(:disabled)'); if (replacement) replacement.focus(); });
+document.addEventListener('click', e => {
+  const filter = e.target.closest('#tabs [data-k]'); if (filter) { cat = filter.dataset.k; projectPageNum = 1; drawTabs(); drawProjects(); const active = $('tabs').querySelector(`[data-k="${cat}"]`); if (active) active.focus(); return; }
+  const b = e.target.closest('#pager [data-project-step]'); if (!b || b.disabled) return;
+  const step = +b.dataset.projectStep; projectPageNum += step; drawProjects(); const pager = $('pager'), replacement = pager.querySelector(`[data-project-step="${step}"]:not(:disabled)`) || pager.querySelector('[data-project-step]:not(:disabled)'); if (replacement) replacement.focus();
+});
+const projectResize = () => { projectPageNum = 1; drawProjects(); };
+PMQ.addEventListener('change', projectResize); TMQ.addEventListener('change', projectResize);
+drawProjects();
 
 /* الأقسام والخدمات والمستثمرون */
 $('depts').innerHTML = DEPTS.map(d => `<li>${d}</li>`).join('');
-$('svcs').innerHTML = SVC.map(s => `<article class="card svc"><svg viewBox="0 0 24 24">${s[2]}</svg><h3>${s[0]}</h3><p>${s[1]}</p></article>`).join('');
+function newestHomeServices(services, compact) {
+  return services.map((item, index) => ({ item, index, date: Date.parse(item[4]) }))
+    .sort((a, b) => (Number.isFinite(b.date) ? b.date : -Infinity) - (Number.isFinite(a.date) ? a.date : -Infinity) || String(a.item[3] || '').localeCompare(String(b.item[3] || '')) || a.index - b.index)
+    .slice(0, compact ? 3 : 6).map(x => x.item);
+}
+function drawHomeServices() {
+  $('svcs').innerHTML = newestHomeServices(SVC, TMQ.matches).map(s => `<article class="card svc"><svg viewBox="0 0 24 24">${s[2]}</svg><h3>${projectEscape(s[0])}</h3><p>${projectEscape(s[1])}</p></article>`).join('');
+}
+TMQ.addEventListener('change', drawHomeServices); drawHomeServices();
 $('steps').innerHTML = STEPS.map(s => `<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join('');
 $('why').innerHTML = WHY.map(w => `<article class="card"><h3>${w[0]}</h3><p>${w[1]}</p></article>`).join('');
 $('ptypes').innerHTML = PTYPES.map(t => `<li>${t}</li>`).join('');
@@ -1550,11 +1600,10 @@ function syncSearchCatalog(content) {
   Object.assign(window.__I18N || (window.__I18N = {}), content.i18n || {});
   if (CONTENT) { CONTENT.projects = content.projects; CONTENT.services = content.services; Object.assign(CONTENT.i18n || (CONTENT.i18n = {}), content.i18n || {}); }
   const labels = { live: 'متاح الآن', prep: 'قيد التجهيز', dev: 'قيد التطوير', soon: 'قريبًا', later: 'لاحقًا' };
-  P.splice(0, P.length, ...content.projects.map(p => [p.name, p.kind || '', p.desc || '', p.status || 'dev', labels[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || '']));
-  SVC.splice(0, SVC.length, ...content.services.map((s, i) => { const icon = SERVICE_DEFAULTS.find(x => x[0] === s.orig) || SERVICE_DEFAULTS[i % SERVICE_DEFAULTS.length]; return [s.name, s.desc || '', icon[2], s.id || '']; }));
+  P.splice(0, P.length, ...content.projects.map(p => [p.name, p.kind || '', p.desc || '', p.status || 'dev', labels[p.status] || '', p.cat || 'trade', p.logo || '', p.details || {}, p.slug || '', p.created_at || '', p.id || '']));
+  SVC.splice(0, SVC.length, ...content.services.map((s, i) => { const icon = SERVICE_DEFAULTS.find(x => x[0] === s.orig) || SERVICE_DEFAULTS[i % SERVICE_DEFAULTS.length]; return [s.name, s.desc || '', icon[2], s.id || '', s.created_at || '']; }));
   drawTabs(); drawProjects();
-  const safe = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  $('svcs').innerHTML = SVC.map(s => `<article class="card svc"><svg viewBox="0 0 24 24">${s[2]}</svg><h3>${safe(s[0])}</h3><p>${safe(s[1])}</p></article>`).join('');
+  drawHomeServices();
   const selected = serviceSelect.value; serviceSelect.replaceChildren(servicePlaceholder);
   for (const service of SVC) { const option = document.createElement('option'); option.value = service[0]; option.dataset.serviceOption = service[0]; option.textContent = service[0]; serviceSelect.append(option); }
   if (selected && !SVC.some(s => s[0] === selected)) { const option = document.createElement('option'); option.value = selected; option.dataset.serviceOption = selected; option.textContent = selected; serviceSelect.append(option); }
@@ -1674,10 +1723,8 @@ const R = {
    faq(p.faq) + endCards(p, ['تريد أن ترى «أمان» عن قرب؟', 'اطلب عرضًا تجريبيًا لمنصة البلاغات ومتابعة الاحتيال.', '/contact', 'اطلب عرضًا تجريبيًا']).replace(/class="pc rv"/g, 'class="pc rv rise"');
  },
  products(p) {
-  const cats = CATS.filter(c => c[0] !== 'all');
-  return hero(p, null) + `<section class="sec"><div class="wrap lay"><nav class="side" aria-label="${esc(p.side)}">${cats.map((c, i) => `<a href="/projects#cat-${c[0]}" class="${i ? '' : 'on'}" data-spy="${c[0]}">${esc(c[1])}</a>`).join('')}</nav><div>${cats.map((c, ci) => { const ps = P.filter(x => x[5] === c[0]), cnt = `<small>${ps.length} ${ps.length > 2 ? 'منتجات' : 'منتج'}</small>`;
-    const head = PROJECTS_ACC ? `<h2><button type="button" class="cath" id="cath-${c[0]}" aria-expanded="${ci === 0}" aria-controls="catp-${c[0]}"><span>${esc(c[1])}</span>${cnt}<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>` : `<h2>${esc(c[1])}${cnt}</h2>`;
-    return `<div class="cat${PROJECTS_ACC ? ' acc1' + (ci === 0 ? ' open' : '') : ''}" id="cat-${c[0]}">${head}${PROJECTS_ACC ? `<div class="catp" id="catp-${c[0]}" role="region" aria-labelledby="cath-${c[0]}"><div class="catin"${ci === 0 ? '' : ' inert'}>` : ''}<div class="prl rv">${ps.map(x => `<div class="pr" data-slug="${esc(x[8])}"><span class="ic">${esc(ini(x[0]))}</span><div><h3>${esc(x[0])}<small>${esc(x[1])}</small></h3><p class="clamp3">${esc(x[2])}</p></div><span class="st ${x[3]}">${esc(x[4])}</span><div class="pacts sm"><a class="pdl sm" href="/projects/${encodeURIComponent(x[8])}">التفاصيل</a></div></div>`).join('')}</div>${PROJECTS_ACC ? '</div></div>' : ''}</div>`; }).join('')}</div></div></section>` +
+  cat = 'all'; projectPageNum = 1;
+  return hero(p, null) + `<section class="sec"><div class="wrap"><div class="tabs" role="tablist" id="tabs" aria-label="تصنيفات المنتجات"></div><div class="grid3" id="projectGrid" role="tabpanel"></div><nav class="pager" id="pager" aria-label="صفحات المنتجات" hidden></nav></div></section>` +
    endCards({ end: ['تريد منتجًا مثلها لعملك؟', 'نبني لك تطبيقًا أو منصة بالخبرة نفسها.'] }, ['تابع تقدّم المنتجات', 'اعرف أين وصل كل منتج اليوم.', '/roadmap', 'خارطة الطريق']).replace(/class="pc rv"/g, 'class="pc rv rise"');
  },
  roadmap(p) {
@@ -1822,23 +1869,12 @@ function globeCanvas(cv) {
 }
 /* خلفية صفحة المنتجات: شبكة ذرّات. للرجوع للخطوط القديمة غيّر القيمة إلى 'lines' */
 const PROJECTS_BG = 'atoms';
-/* قطاعات صفحة المنتجات كأكورديون (يفتح قطاع واحد فقط). للرجوع للعرض السابق غيّر القيمة إلى false */
-const PROJECTS_ACC = true;
-function openCat(id) { const cats = page.querySelectorAll('.cat.acc1'); if (!cats.length) return false;
-  cats.forEach(c => { const on = c.id === 'cat-' + id; c.classList.toggle('open', on); const b = c.querySelector('.cath'); if (b) b.setAttribute('aria-expanded', on); const inn = c.querySelector('.catin'); if (inn) inn.inert = !on; if (on) c.querySelectorAll('.rv').forEach(r => r.classList.add('in')); });
-  page.querySelectorAll('[data-spy]').forEach(a => a.classList.toggle('on', a.dataset.spy === id)); return true; }
-window.__openCat = openCat;
-/* يفتح القطاع وينقل الزائر إلى بدايته، من الرأس أو من روابط القطاعات */
-function goCat(c) { if (!c) return;
-  let shrink = 0; page.querySelectorAll('.cat.acc1.open').forEach(o => { if (o !== c && (o.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) { const inn = o.querySelector('.catin'); if (inn) shrink += inn.offsetHeight; } });
-  const y = scrollY + c.getBoundingClientRect().top - shrink - 90;
-  openCat(c.id.slice(4)); scrollTo({ top: Math.max(0, y), behavior: reduce ? 'auto' : 'smooth' }); }
-window.__goCat = id => { const c = document.getElementById('cat-' + id); if (!c || !c.classList.contains('acc1')) return false; goCat(c); return true; };
-document.addEventListener('click', e => { const b = e.target.closest('.cath'); if (!b) return; const c = b.closest('.cat'); if (c.classList.contains('open')) return;
-  /* بعد الفتح ننزل إلى بداية القطاع، مع حساب ارتفاع القطاع المفتوح فوقه الذي سيُغلق */
-  let shrink = 0; page.querySelectorAll('.cat.acc1.open').forEach(o => { if (o !== c && (o.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) { const inn = o.querySelector('.catin'); if (inn) shrink += inn.offsetHeight; } });
-  const y = scrollY + c.getBoundingClientRect().top - shrink - 90;
-  openCat(c.id.slice(4)); scrollTo({ top: Math.max(0, y), behavior: reduce ? 'auto' : 'smooth' }); });
+/* Old category anchors now select the matching filter on the Projects page. */
+window.__goCat = id => {
+  if (!$('tabs') || !CATS.some(([key]) => key === id)) return false;
+  cat = id; projectPageNum = 1; drawTabs(); drawProjects();
+  const tabs = $('tabs'); requestAnimationFrame(() => tabs.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })); return true;
+};
 function atomCanvas(cv) {
   const x = cv.getContext('2d'); if (!x) return; const dpr = Math.min(devicePixelRatio || 1, 1.5); let w = 0, h = 0, pts = [], mx = -1e4, my = -1e4;
   const make = () => { const n = Math.round(Math.min(120, Math.max(40, w * h / 11000))); pts = Array.from({ length: n }, (_, i) => ({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - .5) * .22, vy: (Math.random() - .5) * .22, r: Math.random() * 1.3 + .9, atom: i % 9 === 0, ph: Math.random() * 6.28, sp: .4 + Math.random() * .5 })); };
@@ -1962,7 +1998,7 @@ function go(id, push) {
   if (id && id.startsWith('p/')) { let slug; try { slug = decodeURIComponent(id.slice(2)); } catch (e) { return go('products', push); } return projectPage(slug, push); }
   const p = byId[id];
   if (!p) { page.hidden = true; page.innerHTML = ''; home.hidden = false; cancelAnimationFrame(raf); navMark(''); document.title = 'ساينترا · مدار'; return; }
-  home.hidden = true; page.hidden = false; page.innerHTML = R[id](p); navMark(id);
+  home.hidden = true; page.hidden = false; page.innerHTML = R[id](p); if (id === 'products') { drawTabs(); drawProjects(); } navMark(id);
   if (id === 'about') initFinalCanvas(document.getElementById('aboutFinalCv'));
   if (id === 'products' && PROJECTS_BG === 'atoms') { const ph = page.querySelector('.pg-hero'); if (ph) ph.classList.add('atoms'); }
   document.title = p.nav + ' · ساينترا';
@@ -2090,7 +2126,7 @@ window.__go = go;
       document.title = document.title.replace(/^(.*) · Saintra$/, (m, a) => (Object.keys(D).find(k => D[k] === a) || a) + ' · ساينترا').replace('Saintra · Madar', 'ساينترا · مدار');
       walk(document.body); }
     drawFooterProjects(); applyKeyed(); window.Registration?.seo(); updateContactServiceLabels(en); if (window.__contactToastLanguage) window.__contactToastLanguage(); if (window.__contactSeo) window.__contactSeo();
-    orbNames(en);
+    orbNames(en); drawProjects();
     document.querySelectorAll('#langBtn,#langBtnMobile').forEach(b => { b.textContent = en ? 'AR' : 'EN'; b.setAttribute('aria-label', en ? 'العربية' : 'English'); b.lang = en ? 'ar' : 'en'; });
     dispatchEvent(new Event('resize'));
   }

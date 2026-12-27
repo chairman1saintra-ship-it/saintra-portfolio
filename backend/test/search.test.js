@@ -56,12 +56,12 @@ test('refreshing the catalogue preserves an in-progress contact service selectio
   const start = site.indexOf('function syncSearchCatalog(content) {');
   const end = site.indexOf('const drawPal =', start);
   const options = [], select = { value: 'Previous choice', replaceChildren(...items) { options.splice(0, options.length, ...items); }, append(item) { options.push(item); } };
-  const content = { projects: [{ id: 'p', slug: 'new-project', name: 'جديد', kind: '', desc: '', status: 'dev', cat: 'biz' }], services: [{ id: 's', name: 'خدمة جديدة', orig: 'default' }], i18n: { 'جديد': 'New' } };
+  const content = { projects: [{ id: 'p', slug: 'new-project', name: 'جديد', kind: '', desc: '', status: 'dev', cat: 'biz' }], services: [{ id: 's', name: 'خدمة جديدة', orig: 'default', created_at: '2026-01-01T00:00:00Z' }], i18n: { 'جديد': 'New' } };
   const context = { CONTENT: { i18n: {} }, window: { __I18N: {} }, P: [['old']], SVC: [['old']], SERVICE_DEFAULTS: [['default', '', '<path/>']],
     serviceSelect: select, servicePlaceholder: { value: '' }, document: { documentElement: { lang: 'en' }, createElement: () => ({ dataset: {} }) },
-    $: () => ({ innerHTML: '' }), drawTabs() {}, drawProjects() {}, updateContactServiceLabels() {}, syncContactServiceClear() {} };
+    $: () => ({ innerHTML: '' }), drawTabs() {}, drawProjects() {}, drawHomeServices() {}, updateContactServiceLabels() {}, syncContactServiceClear() {} };
   vm.createContext(context); vm.runInContext(site.slice(start, end) + '\nthis.sync = syncSearchCatalog;', context); context.sync(content);
-  assert.equal(context.P[0][8], 'new-project'); assert.equal(context.SVC[0][3], 's');
+  assert.equal(context.P[0][8], 'new-project'); assert.equal(context.SVC[0][3], 's'); assert.equal(context.SVC[0][4], '2026-01-01T00:00:00Z');
   assert.equal(select.value, 'Previous choice'); assert.ok(options.some(item => item.value === 'Previous choice'));
   assert.equal(context.window.__I18N['جديد'], 'New');
 });

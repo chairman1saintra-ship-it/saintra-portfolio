@@ -140,6 +140,9 @@ test('dashboard project CRUD updates newest footer projects through the public A
     const start = site.indexOf('function drawFooterProjects('), end = site.indexOf('async function refreshFooterProjects()', start);
     const context = { document: { documentElement: { lang: 'en' }, createElement: node }, $: () => list }; vm.createContext(context);
     vm.runInContext('let footerCatalogue;\n' + site.slice(start, end) + '\nthis.draw = drawFooterProjects;', context);
+    const sliderStart = site.indexOf('function newestProjects('), sliderEnd = site.indexOf('const projectArrows', sliderStart);
+    vm.runInContext(site.slice(sliderStart, sliderEnd) + '\nthis.newest = newestProjects;', context);
+    const newestIds = data => Array.from(context.newest(data.projects.map(p => [p.name, '', '', '', '', '', '', {}, p.slug, p.created_at, p.id])), p => p[10]);
     const ids = [], snapshot = async () => { const data = await api('GET', '/api/content'); context.draw(data); return data; };
     const rendered = () => list.children.map(li => li.children[0]);
     for (let i = 0; i < 7; i++) {
@@ -147,15 +150,18 @@ test('dashboard project CRUD updates newest footer projects through the public A
       await new Promise(resolve => setTimeout(resolve, 12));
     }
     let data = await snapshot(); assert.deepEqual(rendered().map(a => a.dataset.footerProject), ids.slice().reverse().slice(0, 5));
+    assert.deepEqual(newestIds(data), ids.slice().reverse().slice(0, 6));
     const originalDate = data.projects.find(p => p.id === ids[0]).created_at;
     await api('PUT', '/api/admin/projects/' + ids[0], { name: 'الأقدم معدل', name_en: 'Edited oldest', status: 'dev', cat: 'trade' });
     data = await snapshot(); assert.equal(data.projects.find(p => p.id === ids[0]).created_at, originalDate);
     assert.deepEqual(rendered().map(a => a.dataset.footerProject), ids.slice().reverse().slice(0, 5));
+    assert.deepEqual(newestIds(data), ids.slice().reverse().slice(0, 6));
     await api('PUT', '/api/admin/projects/' + ids[4], { name: 'اسم معدل', name_en: 'Edited name', status: 'dev', cat: 'trade' });
     await snapshot(); const edited = rendered().find(a => a.dataset.footerProject === ids[4]);
     assert.equal(edited.textContent, 'Edited name'); assert.equal(edited.href, '/projects/edited-name');
-    await api('DELETE', '/api/admin/projects/' + ids[6]); await snapshot();
+    await api('DELETE', '/api/admin/projects/' + ids[6]); data = await snapshot();
     assert.deepEqual(rendered().map(a => a.dataset.footerProject), ids.slice(0, 6).reverse().slice(0, 5));
+    assert.deepEqual(newestIds(data), ids.slice(0, 6).reverse());
     const added = await api('POST', '/api/admin/projects', { name: 'أحدث مشروع', name_en: 'Newest project', status: 'dev', cat: 'trade' });
     await snapshot(); assert.equal(rendered()[0].dataset.footerProject, added.item.id); assert.equal(rendered()[0].href, '/projects/newest-project');
   } finally { await new Promise(resolve => server.close(resolve)); db.close(); rmSync(dir, { recursive: true, force: true }); }
